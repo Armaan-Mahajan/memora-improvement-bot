@@ -1,7 +1,7 @@
 {
  "_about": "memora-improvement-bot settings. improve.py reads them; RUNBOOK.md says what each run does with them.",
  "history_days": 120,
- "lag_days": 2,
+ "lag_days": 3,
  "windows": [
   7,
   28

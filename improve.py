@@ -172,6 +172,9 @@ def stats_rows(work):
             if not v.get("complete") or v["video"] not in by_video: continue
             t = v.get("totals") or {}
             if t.get("error"): print(f"{f}: {v['video']} totals error {t}", file=sys.stderr); continue
+            if t.get("views") is None or not v.get("retention"):   # past the lag but not processed yet: the
+                print(f"{f}: {v['video']} has no numbers yet (Analytics still processing); read again next week", file=sys.stderr)
+                continue                                           # row would be stored empty for good
             ret = v.get("retention")
             ret = [[r.get("elapsedVideoTimeRatio"), r.get("audienceWatchRatio"), r.get("relativeRetentionPerformance")]
                    for r in ret] if isinstance(ret, list) else None

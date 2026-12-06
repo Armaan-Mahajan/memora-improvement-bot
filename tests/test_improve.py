@@ -67,8 +67,8 @@ def test_todo_matches_and_batches(world):
     assert len(m["matches"]) == 16 and not m["unmatched"]           # i == 3 differs only in hashtag case
     calls = r.stdout.strip().splitlines()
     assert all(c.startswith("select public.youtube_video_stats(array[") for c in calls)
-    assert sum(c.endswith(", 7, 2);") for c in calls) == 2            # 16 seven-day windows, 10 to a call
-    assert sum(c.endswith(", 28, 2);") for c in calls) == 1           # 28-day windows: only Nov 10-13 are past the lag
+    assert sum(c.endswith(", 7, 3);") for c in calls) == 2            # 16 seven-day windows, 10 to a call
+    assert sum(c.endswith(", 28, 3);") for c in calls) == 1           # 28-day windows: only Nov 10-13 are past the lag
 
 
 def test_perf_sql_is_numbers_only(world):
@@ -158,3 +158,13 @@ def test_run_sql_reports_changes(world):
     assert sql.startswith("insert into public.improvement_runs") and "chr(8217)" in sql and "chr(8212)" in sql
     assert all(" " <= c <= "~" or c == "\n" for c in sql)               # ASCII only, for the trip through execute_sql
     assert "cut setup lines" in sql and '"phase": "settle"' in sql
+
+
+def test_unprocessed_window_is_not_stored(world):
+    R, W = world
+    st = json.load(open(f"{W}/stats-1.json"))
+    st[0]["youtube_video_stats"]["videos"][0].update({"totals": {}, "retention": []})     # what the API gave on 6 Dec
+    json.dump(st, open(f"{W}/stats-1.json", "w"))
+    run("todo", "--date", "2026-12-13", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
+    r = run("perf-sql", "--work", W)
+    assert r.stdout.count("'youtube'") == 15 and "no numbers yet" in r.stderr
