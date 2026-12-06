@@ -122,14 +122,14 @@ grant execute on function public.youtube_uploads(date) to service_role;
 grant execute on function public.youtube_video_stats(text[], int, int) to service_role;
 
 -- ── what each post did, per window ─────────────────────────────────────────────────────────────────────────────────
--- Written only through the SQL memora-improvement-bot's perf_sql.py prints; numbers only (no titles, captions or text).
+-- Written only through the SQL improve.py perf-sql prints; numbers only (no titles, captions or text).
 create table if not exists public.post_performance (
   id               bigint generated always as identity primary key,
   bot              text        not null check (bot in ('teaching', 'outreach')),
   run_date         date        not null,          -- the post: teaching_posts (run_date, post_no) or
   post_no          smallint    not null,          --           outreach_reels (run_date, reel_no)
   platform         text        not null check (platform in ('youtube', 'instagram')),
-  media_id         text        not null,          -- YouTube video id
+  media_id         text        not null,          -- the platform's id for it (YouTube video id)
   published_at     timestamptz,
   window_days      smallint    not null check (window_days in (7, 28)),
   window_from      date        not null,
