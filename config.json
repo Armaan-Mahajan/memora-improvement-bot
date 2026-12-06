@@ -1,0 +1,123 @@
+{
+ "_about": "memora-improvement-bot settings. improve.py reads them; RUNBOOK.md says what each run does with them.",
+ "history_days": 120,
+ "lag_days": 2,
+ "windows": [
+  7,
+  28
+ ],
+ "batch": 10,
+ "min_views": 20,
+ "min_posts": 3,
+ "shrink_k": 5,
+ "score": {
+  "retention": 0.7,
+  "engagement": 0.3
+ },
+ "engagement": {
+  "likes": 1,
+  "comments": 1,
+  "shares": 2,
+  "subs_gained": 5
+ },
+ "line_flag": {
+  "min_drop": 0.08,
+  "times_typical": 2.0
+ },
+ "feedback": {
+  "max_lines": 20,
+  "max_chars": 300
+ },
+ "phases": [
+  {
+   "name": "settle",
+   "until_run": 2,
+   "weight_min": 1.0,
+   "weight_max": 1.0,
+   "step": 0.0,
+   "new_lines": 2,
+   "why": "first two runs: learn the channel's baseline; weights stay at 1, at most two new feedback lines"
+  },
+  {
+   "name": "nudge",
+   "until_run": 4,
+   "weight_min": 0.85,
+   "weight_max": 1.2,
+   "step": 0.1,
+   "new_lines": 3,
+   "why": "runs 3-4: small tilts only"
+  },
+  {
+   "name": "lean",
+   "until_run": 8,
+   "weight_min": 0.7,
+   "weight_max": 1.5,
+   "step": 0.15,
+   "new_lines": 4,
+   "why": "runs 5-8: moderate tilts"
+  },
+  {
+   "name": "steady",
+   "until_run": null,
+   "weight_min": 0.5,
+   "weight_max": 2.0,
+   "step": 0.25,
+   "new_lines": 5,
+   "why": "run 9 on: the full range the bots accept"
+  }
+ ],
+ "dimensions": {
+  "outreach": {
+   "type": [
+    "agent",
+    "adaptive",
+    "quiz",
+    "overview",
+    "flashcards",
+    "autopilot"
+   ],
+   "shape": [
+    "cold-open",
+    "question",
+    "walkthrough",
+    "reaction",
+    "mistake",
+    "challenge"
+   ]
+  },
+  "teaching": {
+   "shape": [
+    "puzzle",
+    "build-up",
+    "wrong-guess",
+    "picture-first",
+    "backwards"
+   ]
+  }
+ },
+ "repos": {
+  "outreach": {
+   "steering": "reels/steering.json",
+   "feedback": "reels/feedback.md"
+  },
+  "teaching": {
+   "steering": "steering.json",
+   "feedback": "feedback.md"
+  }
+ },
+ "platforms": {
+  "youtube": {
+   "enabled": true,
+   "title_key": "title",
+   "uploads_fn": "public.youtube_uploads",
+   "stats_fn": "public.youtube_video_stats"
+  },
+  "instagram": {
+   "enabled": false,
+   "title_key": "caption",
+   "uploads_fn": "public.instagram_media",
+   "stats_fn": "public.instagram_media_stats",
+   "_note": "not built: README \"Adding Instagram\""
+  }
+ }
+}

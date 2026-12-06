@@ -16,28 +16,52 @@ It changes two things in each bot, and nothing else:
 
 Like the other two, it posts nothing and never touches the real accounts. It reads numbers and edits text.
 
-## status
+## Status
 
-Design stage: this README is the plan, nothing is built yet. YouTube comes first; Instagram follows once Memora's
-Instagram goes live.
+Built; the first weekly run is Sunday 13 December 2026. YouTube first; Instagram follows once Memora's Instagram goes
+live. Before it can read any numbers, Armaan applies three proposed SQL files (below). Until then each run stops early,
+changes nothing and says it's waiting.
+
+**The first weeks change little, on purpose.** A young channel's numbers are noisy, so the bot ramps up by run count
+(`config.json` "phases"), and `improve.py` enforces it:
+
+| runs | phase | assignment weights | new feedback lines per bot |
+|---|---|---|---|
+| 1–2 | settle | all stay at 1 | 2 at most |
+| 3–4 | nudge | 0.85–1.2, ±0.1 a week | 3 |
+| 5–8 | lean | 0.7–1.5, ±0.15 a week | 4 |
+| 9 on | steady | 0.5–2, ±0.25 a week | 5 |
+
+## Files
+
+- `RUNBOOK.md`: what the weekly routine does, stage by stage.
+- `improve.py`: matching posts to Shorts, scoring, line-by-line retention notes, the weights, and the checks that hold
+  each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
+- `config.json`: thresholds, phases, and which assignment dimensions each bot lets it steer.
+- `supabase/improvement_bot.sql`: the proposed functions and table (not applied until Armaan runs it).
+- `log/<date>.md`: one short entry per run: what changed and why. Its count sets the phase.
+- `tests/`: `python3 -m pytest -q tests/` runs the whole flow on made-up data.
+
+In the bots: `reels/steering.json` and `reels/feedback.md` (outreach), `steering.json` and `feedback.md` (teaching).
+Their `history.py assign` reads the weights and hands the feedback lines to the planner with the day's assignment.
 
 ## How a weekly run works
 
 A scheduled cloud routine, once a week, with all three repositories attached:
 
 1. **Collect.** For every post in the bots' history (`teaching_posts` and `outreach_reels` in the memora-outreach
-   Supabase project), find its YouTube Short and read its numbers live: views, average view duration and percentage
+   Supabase project), find its YouTube Short and read its numbers: views, average view duration and percentage
    viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
    videos by the title recorded when the post was approved, so posting by hand needs no extra step.
 2. **Compare fairly.** A new channel's raw view counts are mostly noise, so each post is scored against the channel's
-   own median, at the same age (each video's numbers are read for the same window after it went up, e.g. its first
-   7 days, so nothing needs snapshotting), on rates rather than totals: how much of the video people watch, and
-   shares, likes and subscribers per view. YouTube Analytics lags 2 to 3 days, so posts younger than that wait a week.
+   own median, at the same age (each video's numbers cover its own first 7 days, and later its first 28, stored once
+   that window has closed), on rates rather than totals: how much of the video people watch, and shares, likes and
+   subscribers per view. YouTube Analytics lags 2 to 3 days, so a window is read the week after it closes.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** Each bot knows exactly when every voice line was spoken, so a dip in the retention curve points
      at a specific line or scene ("line 3 lost 28 % of viewers in two seconds"). This works from the very first post.
-   - **Patterns.** Every post records its type, topic, shape, voice, hook, length, delivery tags and posting day.
-     A pattern only counts with enough posts behind it, and older posts weigh less as the channel grows.
+   - **Patterns.** Every post records its type, shape, voice, subject, hook, length and delivery tags. A pattern only
+     counts with at least three posts on each side, and only the last 120 days count.
 4. **Steer.** Edit each bot's assignment weights and rewrite its `feedback.md`, then commit both to that bot's `main`,
    so the bot's next daily run picks them up.
 5. **Report.** Write the week's numbers, what changed and why into a short report for Armaan.
@@ -50,12 +74,14 @@ A scheduled cloud routine, once a week, with all three repositories attached:
   numbers behind it, with how many posts. No generic advice ("make better hooks"), and nothing from fewer than three
   posts except line-level retention notes about a single post.
 - **20 lines, hard limit.** Old lines can stay as long as the data still backs them; the file never grows past 20.
-- **Nothing gets starved.** The assignment tilt is bounded: every reel type, shape and voice keeps a minimum share, so
-  the bots keep exploring and a slow week can't lock in a bad habit.
+- **Nothing gets starved.** The assignment tilt is bounded (weights 0.5–2 at most, and much less in the first weeks):
+  every reel type and shape keeps coming round, so the bots keep exploring and a slow week can't lock in a bad habit.
+  Topics, voices, subject and tier balance aren't steered at all.
 - **Performance never outranks the content rules.** No clickbait, no claims the post doesn't show, minor-safe, accurate.
   If the numbers favour something the rules forbid, the rules win and the report says so.
 - **No raw analytics in git.** These repositories are public, so retention curves and per-post numbers are read live
-  from YouTube and never committed. The repositories only hold the conclusions.
+  read through Supabase and stored there (`post_performance`), never committed. The repositories only hold the
+  conclusions.
 - **The keys never leave the database.** It reads YouTube only through Supabase functions, never reads or prints the
   Vault secrets, and never sets up an OAuth flow of its own.
 
@@ -67,14 +93,31 @@ functions read Vault, call the APIs from inside the database and return numbers 
 can't run them. `public.youtube_weekly_stats()` already serves the weekly growth report with channel totals and the
 week's videos.
 
-This bot needs per-video numbers that function doesn't return (a chosen date window per video, and the retention
-curve), so it gets one more function in the same pattern, proposed as SQL for Armaan to apply, and calls it with the
-service role.
+This bot needs per-video numbers that function doesn't return (each video's own first 7 and 28 days, and the
+retention curve), so it gets two more functions in the same pattern, proposed as SQL for Armaan to apply, and the
+routine calls them through the Supabase connector.
 
 ## What it needs
 
-- One new in-database function next to `youtube_weekly_stats()`, returning per-video metrics for a date window and the
-  audience retention curve. Same Vault-backed client, no new OAuth.
-- The memora-outreach service role, to read the post history and call that function.
+- `supabase/improvement_bot.sql` here: `youtube_uploads()` and `youtube_video_stats()` next to `youtube_weekly_stats()`
+  (same Vault-backed client, no new OAuth), and the `post_performance` table, so each week reads only new numbers.
+- In the bots, so a retention dip can be pinned to a line: memora-teaching-bot `supabase/teaching_posts_timeline.sql`
+  and memora-outreach-bot `reels/supabase/outreach_reels_timeline.sql` (when each voice line was said; the teaching
+  post's shape). The bots record these at "sent" once the columns exist.
+- The Supabase connector on the routine, to read the post history and call those functions.
 - Push access to memora-outreach-bot and memora-teaching-bot, for the two steering files only.
-- Later: Instagram numbers through the same Vault-and-function pattern, once Memora is on Instagram.
+- The growth report: each run writes one row to `improvement_runs` (a short summary and what changed), which the Sunday
+  "Memora weekly growth" routine reads.
+
+## Adding Instagram
+
+Ready for it, not built. The platform is a column in `post_performance`, posts are matched per platform from the
+verdict's `platforms` column, and `config.json` has Instagram switched off. When Memora goes live on Instagram:
+
+1. Instagram access in Vault, the same way as YouTube, and two functions next to the YouTube ones that return the same
+   shapes: `public.instagram_media(since date)` (`{"videos": [{"video", "title", "published", "duration", ...}]}`, where
+   `title` is the caption) and `public.instagram_media_stats(ids text[], window_days, lag_days)`
+   (`{"window_days", "videos": [{"video", "from", "to", "complete", "totals": {...}}]}`). Instagram has no retention
+   curve, so the line-by-line notes stay YouTube-only.
+2. Switch `platforms.instagram.enabled` on in `config.json`, run stages 2–4 of RUNBOOK.md once per platform (each in
+   its own work folder), and teach `steer` to combine the two analyses.

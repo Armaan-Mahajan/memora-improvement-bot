@@ -1,0 +1,175 @@
+# Weekly run
+
+The scheduled routine follows this exactly, once a week (Sunday afternoon IST, before the weekly growth report). It
+reads how the bots' YouTube Shorts did and changes two files in each bot: `steering.json` (the assignment weights) and
+`feedback.md` (script and scene adjustments). Nothing else, in any repository.
+
+**Never:** post anything; apply `supabase/*.sql` or run any SQL other than what this runbook names (the SELECTs and
+function calls it gives, and the inserts `improve.py perf-sql` and `run-sql` print); read, select or
+print anything from Vault; set up any OAuth or API key of your own; edit a bot's code, runbook, kit, FORMAT/KIT rules,
+topics or accuracy contract; commit anything except the files stage 9 lists.
+
+Work in `~/improve-run`. `D` is today's date in IST: `D=$(TZ=Asia/Kolkata date +%F)`.
+
+## 0. Repositories
+
+The routine attaches three repositories, cloned on their default branch: `memora-improvement-bot` (this one),
+`memora-outreach-bot` and `memora-teaching-bot`. Link them where the commands below expect them:
+
+```bash
+mkdir -p ~/improve-run && for r in $(ls -d /home/user/*/ 2>/dev/null); do for u in $(git -C "$r" remote get-url origin 2>/dev/null); do
+  case "$u" in *memora-outreach-bot*) ln -sfn "${r%/}" ~/ob;; *memora-teaching-bot*) ln -sfn "${r%/}" ~/tb;; *memora-improvement-bot*) ln -sfn "${r%/}" ~/ib;; esac; done; done
+ls -l ~/ob ~/tb ~/ib && for r in ~/ob ~/tb ~/ib; do git -C $r checkout -q main && git -C $r pull -q --ff-only; done
+```
+
+If one is missing, add it to the session (`add_repo`, push access) and clone it, then link it. If that fails, stop and
+report which one.
+
+```bash
+python3 ~/ib/improve.py phase --repos ~/ob,~/tb,~/ib --date $D
+```
+
+says which run this is and its phase (`config.json` "phases"). **The first weeks change little on purpose:** runs 1–2
+("settle") leave every weight at 1 and add at most two feedback lines per bot; the limits widen over runs 3–8. Don't
+argue with the phase: `steer` and `check` enforce it.
+
+## 1. Read the posts
+
+With the Supabase connector (`execute_sql` on `dtyiuknezuzqohdxicbg`), run the SELECT that
+`python3 ~/ib/improve.py sql posts` prints, and save the rows exactly as returned (a JSON array) to
+`~/improve-run/posts.json`. If it returns no rows, there's nothing to learn from yet: skip to stage 8 and report that.
+
+Then `select to_regclass('public.post_performance') is not null as ready;`. If `ready` is true, save the rows of
+
+```sql
+select bot, run_date, post_no, platform, media_id, published_at, window_days, window_from, window_to, duration_s, views,
+       avg_view_s, avg_view_pct, likes, comments, shares, subs_gained, retention
+from public.post_performance where platform = 'youtube';
+```
+
+to `~/improve-run/perf.json`; if not, write `[]` to it.
+
+## 2. Find the Shorts
+
+Run the call `python3 ~/ib/improve.py sql uploads` prints (`select public.youtube_uploads(…)`) and save the result to
+`~/improve-run/uploads.json`. (YouTube is the only platform switched on in `config.json`; Instagram isn't built yet.)
+
+If the function doesn't exist (`supabase/improvement_bot.sql` isn't applied yet), **stop here**: change nothing, write no
+log, and report "Waiting for supabase/improvement_bot.sql to be applied" with the posts.json row count. A run without
+numbers doesn't count towards the phases.
+
+```bash
+python3 ~/ib/improve.py todo --date $D --posts ~/improve-run/posts.json --uploads ~/improve-run/uploads.json \
+  --perf ~/improve-run/perf.json --work ~/improve-run > ~/improve-run/calls.sql
+```
+
+It matches each post to its Short (`~/improve-run/matches.json`): a match already stored in `post_performance` first, so
+a renamed Short stays matched, then by the YouTube title recorded at the verdict. It prints one
+`select public.youtube_video_stats(…)` per batch still needed. Note the unmatched posts for the report (usually a title
+changed at posting, before its first match was stored).
+
+## 3. Read the numbers
+
+Run each line of `calls.sql` on its own and save its result to `~/improve-run/stats-<n>.json` (n = 1, 2, …). A call
+that errors or times out: retry it once; if it fails again, leave it out and say so in the report.
+
+If `post_performance` exists, store the complete windows so later runs don't read them again:
+`python3 ~/ib/improve.py perf-sql --work ~/improve-run` and run its SQL exactly as printed.
+
+## 4. Analyse
+
+```bash
+python3 ~/ib/improve.py analyze --date $D --posts ~/improve-run/posts.json --perf ~/improve-run/perf.json --work ~/improve-run
+```
+
+Read `~/improve-run/analysis.md` in full. Per bot it scores each post against that bot's own median post (score 1 =
+median; 70 % how much of the video people watched, 30 % likes, comments, shares and subscribers per view), lists the
+patterns that have at least three posts on each side, and for posts whose 7-day window closed this week, where viewers
+left: the audience still there at 3 seconds and at the end, and the voice lines (and outreach scenes) that lost an
+unusual share of it, quoted.
+
+## 5. Steer the assignment
+
+```bash
+python3 ~/ib/improve.py steer --date $D --work ~/improve-run --repos ~/ob,~/tb,~/ib --write
+```
+
+writes both bots' `steering.json` with the weights the evidence supports, inside this phase's limits. Don't edit the
+weights by hand. Keep its output for the log and the report.
+
+## 6. Rewrite feedback.md
+
+Two files: `~/ob/reels/feedback.md` (outreach reels) and `~/tb/feedback.md` (teaching posts). Each is **20 lines at
+most, its `# ` heading included**. Each bot reads its own file before writing scripts and building scenes, so a line must
+be about that bot's reels and say what to do differently, concretely:
+
+```
+- <what to do differently in the script or the scene>: <what was measured, with the numbers> [n=<posts>; <date>]
+```
+
+- **Keep** a line while the data still backs it (leave it unchanged, date included). **Drop** a line the newer posts
+  contradict, or one whose advice no longer moves anything. **Add** or change at most the phase's `new_lines` per file;
+  a changed line counts as new and carries today's date.
+- **Evidence:** a pattern line needs at least 3 posts (`n=3`); a single post's retention note may rest on 1, and must
+  name the line or scene and the seconds. Prefer the biggest, best-supported effects. No line beats no evidence.
+- **Specific:** "Open on the moving picture before saying the question: the 3 teaching posts that did kept 81 % at 3 s
+  against 64 %" works; "make better hooks" doesn't. Name the shape, line type or scene kind it applies to.
+- **The rules win.** Never write a line that pushes towards clickbait, a claim the post doesn't show, anything less
+  accurate, anything about a real person, or anything the bot's FORMAT.md / KIT.md forbids, whatever the numbers say.
+  Report the clash instead. Never touch topics, voices, the music, posting times or the kit's look: those aren't the
+  bots' to change.
+- Write in the bots' own plain style: no hype, no jargon a script writer wouldn't use.
+
+## 7. Check
+
+```bash
+python3 ~/ib/improve.py check --date $D --repos ~/ob,~/tb,~/ib
+```
+
+It holds both files to the 20-line limit, the evidence tags and the phase's limits against their last commit. Fix
+until it passes. Never commit past a failing check.
+
+## 8. Log
+
+Write `~/ib/log/$D.md` (only if stage 3 read numbers; its count is what moves the phases):
+
+```
+# <D> — run <n>, phase <name>
+Data: <posts>, <matched> matched, <windows> windows read (<new> new this week). Unmatched: <keys or none>.
+Weights: <each change from steer, or "none (phase settle)">.
+Feedback: + <added line, short> … / − <dropped line, short, why> … (per bot)
+Waiting on: <anything blocked, e.g. timelines not recorded yet>.
+```
+
+Conclusions only: no retention curves or per-post tables (this repository is public).
+
+Then the row the Sunday growth report reads. Write `~/improve-run/summary.txt`: three to six plain sentences for Armaan
+(run and phase, posts read, what changed and the one finding that matters most, anything waiting on him), 1500
+characters at most. Before committing (it compares against the last commit):
+
+```bash
+python3 ~/ib/improve.py run-sql --date $D --work ~/improve-run --repos ~/ob,~/tb,~/ib --summary ~/improve-run/summary.txt
+```
+
+If `select to_regclass('public.improvement_runs') is not null;` is true, run its SQL exactly as printed; if not, skip it
+and say so in the report.
+
+## 9. Commit and push
+
+Only these files, each to `main`:
+
+```bash
+cd ~/ob && git add reels/steering.json reels/feedback.md && git diff --cached --quiet || git commit -qm "Steering from memora-improvement-bot, $D"
+cd ~/tb && git add steering.json feedback.md && git diff --cached --quiet || git commit -qm "Steering from memora-improvement-bot, $D"
+cd ~/ib && git add log/$D.md && git commit -qm "Weekly run $D"
+for r in ~/ob ~/tb ~/ib; do (cd $r && git diff --name-only HEAD~1 HEAD; for i in 1 2 3 4; do git push -q origin HEAD:main && break; git pull -q --rebase origin main; sleep $((2 ** i)); done); done
+```
+
+Check each repository's printed file list is exactly the files above before trusting the push.
+
+## Report
+
+End with a short report for Armaan: run and phase; how many posts were read and matched; the best and worst post per bot
+with their score and % viewed; every weight change and every feedback line added or dropped, each with its one-line
+reason; the line-level retention notes for this week's posts; anything waiting on him (SQL not applied, unmatched
+posts, failed calls, a rule that overrode a number).

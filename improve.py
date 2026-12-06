@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""memora-improvement-bot: the weekly run's tools (RUNBOOK.md says when to use each).
+
+Like the reel bots' scripts, this never talks to Supabase itself: it prints SQL, the routine runs it with its Supabase
+connector (execute_sql on dtyiuknezuzqohdxicbg) and saves each result as JSON for the next step.
+
+  improve.py sql posts | uploads            the SELECT for approved posts (both bots, every platform they went to) /
+                                            the call that lists the platform's uploads ([--platform], default youtube)
+  improve.py todo     --date D --posts posts.json --uploads uploads.json [--perf perf.json] --work W
+                                            match posts to the platform's videos (W/matches.json; a match stored in
+                                            post_performance is reused, so a renamed video stays matched) and print the
+                                            stats calls still needed (windows complete, not yet in post_performance)
+  improve.py perf-sql --work W              insert SQL for post_performance from W/stats-*.json (complete windows only)
+  improve.py run-sql  --date D --work W --repos OUT,TEACH,IMPROVE --summary summary.txt
+                                            insert SQL for this run's improvement_runs row (the growth report reads it):
+                                            the summary, and the weight and feedback.md changes against the last commit
+  improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W
+                                            score every post against its bot's median, line-by-line retention notes,
+                                            patterns: W/analysis.json and W/analysis.md
+  improve.py steer    --date D --work W --repos OUT,TEACH,IMPROVE [--write]
+                                            the assignment weights the evidence supports, within this run's phase
+                                            limits; --write puts them in both bots' steering.json
+  improve.py check    --date D --repos OUT,TEACH,IMPROVE
+                                            both bots' feedback.md and steering.json against their last commit and the
+                                            phase limits; exit 1 on any problem (RUNBOOK.md: fix, never commit past it)
+  improve.py phase    --repos OUT,TEACH,IMPROVE
+                                            which phase this run is in, from the number of earlier runs in log/
+
+Platforms: config.json "platforms" says which are on and how each is read. Only YouTube is today; the platform is a
+column everywhere, so Instagram slots in as two functions of the same shape and a switch (README "Adding Instagram").
+The steps that take --platform default to youtube.
+
+Everything numeric (scores, medians, weights) is computed here, deterministically, so a run can't talk itself into a
+bigger change than the evidence and the phase allow. The routine writes the feedback.md lines and the report.
+"""
+import argparse, datetime as dt, glob, json, math, os, re, statistics, subprocess, sys
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG = json.load(open(os.path.join(HERE, "config.json")))
+PT, IST = ZoneInfo("America/Los_Angeles"), ZoneInfo("Asia/Kolkata")
+TAG = re.compile(r"\[([^\[\]\n]{1,40})\]")
+EVIDENCE = re.compile(r"\[n=(\d+);\s*(\d{4}-\d{2}-\d{2})\]\s*$")
+
+
+def load(p, default=None):
+    if not p or not os.path.exists(p) or not open(p).read().strip(): return [] if default is None else default
+    d = json.load(open(p))
+    if isinstance(d, list) and len(d) == 1 and isinstance(d[0], dict) and len(d[0]) == 1:   # [{"fn": {...}}] from execute_sql
+        d = next(iter(d[0].values()))
+    if isinstance(d, str): d = json.loads(d)
+    return d
+
+
+def day(s): return dt.date.fromisoformat(str(s)[:10])
+def ts(s): return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+def iso_seconds(d):
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?", d or "")
+    if not m: return None
+    dd, h, mi, s = (float(x) if x else 0 for x in m.groups())
+    return dd * 86400 + h * 3600 + mi * 60 + s
+def key(p): return f"{p['bot']}:{p['run_date']}:{int(p['post_no'])}"
+def median(xs): return statistics.median(xs) if xs else None
+
+
+# ── sql ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+POSTS_SQL = """select 'teaching' as bot, t.run_date, t.post_no, t.slug, t.topic_slug as topic, t.subject, t.tier, t.level,
+       to_jsonb(t)->>'shape' as shape, null::text as reel_type, t.voice, t.title as hook, t.seconds,
+       t.platforms, to_jsonb(t)->'timeline' as timeline, t.decided_at
+from public.teaching_posts t
+where t.status = 'approved' and t.platforms is not null and t.run_date > current_date - %(days)d
+union all
+select 'outreach', r.run_date, r.reel_no, r.slug, r.topic, r.topic_subject, null, r.topic_level,
+       substring(r.format_summary from '^\\[([a-z-]+)\\]'), r.reel_type, r.voice, r.hook, r.seconds,
+       r.platforms, to_jsonb(r)->'timeline', r.decided_at
+from public.outreach_reels r
+where r.status = 'approved' and r.platforms is not null and r.run_date > current_date - %(days)d
+order by run_date, bot, post_no;"""
+
+
+def platform_cfg(name):
+    pc = CFG["platforms"].get(name)
+    if not pc: sys.exit(f"unknown platform {name!r} (config.json platforms)")
+    if not pc.get("enabled"): sys.exit(f"{name} is switched off in config.json (README \"Adding Instagram\")")
+    return pc
+
+
+def cmd_sql(a):
+    if a.what == "posts": print(POSTS_SQL % {"days": CFG["history_days"]})
+    else: print(f"select {platform_cfg(a.platform)['uploads_fn']}(current_date - {CFG['history_days'] + 10});")
+
+
+# ── todo: match posts to Shorts, list the stats calls still needed ───────────────────────────────────────────────────
+def norm_title(t): return re.sub(r"\s+", " ", (t or "").casefold()).strip()
+def bare_title(t): return re.sub(r"\s+", " ", re.sub(r"#\w+", " ", (t or "").casefold())).strip()
+def words(t): return set(re.findall(r"[a-z0-9']+", bare_title(t)))
+
+
+def posted_title(p, platform):
+    """What the post went out as on that platform (verdict's platforms column), or None if it didn't go there."""
+    pl = p.get("platforms") or {}
+    if isinstance(pl, str): pl = json.loads(pl)
+    t = (pl.get(platform) or {}).get(CFG["platforms"][platform]["title_key"])
+    return t or (p.get("yt_title") if platform == "youtube" else None)
+
+
+def match(posts, uploads, platform="youtube", stored=None):
+    """posts → videos, one to one. A match already stored in post_performance wins (so a renamed video stays matched);
+    then the same title as posted, else the same title without hashtags, else ≥ 80 % of the words in common and
+    published within 10 days after the run date. Returns {post key: video}, [unmatched post keys]."""
+    vids = [v for v in uploads if v.get("privacy", "public") == "public"]
+    out, used = {}, set()
+    for p in posts:
+        mid = (stored or {}).get(key(p))
+        if mid and posted_title(p, platform):
+            v = next((v for v in uploads if v["video"] == mid), None) or {"video": mid, "title": None, "published": stored[key(p) + "@published"]}
+            out[key(p)] = v; used.add(mid)
+    T = lambda p: posted_title(p, platform)
+    for test in (lambda p, v: norm_title(T(p)) == norm_title(v["title"]),
+                 lambda p, v: bare_title(T(p)) == bare_title(v["title"]),
+                 lambda p, v: (lambda A, B: A and B and len(A & B) / len(A | B) >= 0.8)(words(T(p)), words(v["title"]))
+                              and 0 <= (ts(v["published"]).astimezone(IST).date() - day(p["run_date"])).days <= 10):
+        for p in posts:
+            if key(p) in out or not T(p): continue
+            cands = [v for v in vids if v["video"] not in used and test(p, v)]
+            if cands:   # the closest in time to the run date
+                v = min(cands, key=lambda v: abs((ts(v["published"]).astimezone(IST).date() - day(p["run_date"])).days))
+                out[key(p)] = v; used.add(v["video"])
+    return out, [key(p) for p in posts if key(p) not in out and T(p)]
+
+
+def window_ready(published, window, today):
+    d0 = ts(published).astimezone(PT).date()
+    return d0 + dt.timedelta(days=window - 1) <= today - dt.timedelta(days=CFG["lag_days"])
+
+
+def cmd_todo(a):
+    pc = platform_cfg(a.platform); today = day(a.date); posts = load(a.posts); uploads = load(a.uploads, {})
+    if isinstance(uploads, dict):
+        if uploads.get("error"): sys.exit(f"{pc['uploads_fn']} returned an error: {json.dumps(uploads['error'])}")
+        uploads = uploads.get("videos", [])
+    perf = [r for r in load(a.perf) if r.get("platform", "youtube") == a.platform]
+    have = {(r["media_id"], int(r["window_days"])) for r in perf}
+    stored = {}
+    for r in perf:
+        k = f"{r['bot']}:{r['run_date']}:{int(r['post_no'])}"
+        stored[k] = r["media_id"]; stored[k + "@published"] = r.get("published_at")
+    m, unmatched = match(posts, uploads, a.platform, stored)
+    os.makedirs(a.work, exist_ok=True)
+    json.dump({"platform": a.platform, "matches": m, "unmatched": unmatched}, open(os.path.join(a.work, "matches.json"), "w"), indent=1)
+    calls = []
+    for w in CFG["windows"]:
+        need = [v["video"] for v in m.values() if (v["video"], w) not in have and window_ready(v["published"], w, today)]
+        for i in range(0, len(need), CFG["batch"]):
+            ids = ", ".join(f"'{x}'" for x in need[i:i + CFG["batch"]])
+            calls.append(f"select {pc['stats_fn']}(array[{ids}], {w}, {CFG['lag_days']});")
+    print(f"-- {len(m)} of {sum(1 for p in posts if posted_title(p, a.platform))} {a.platform} post(s) matched; unmatched: {', '.join(unmatched) or 'none'}", file=sys.stderr)
+    print(f"-- {len(calls)} call(s); save each result as {a.work}/stats-<n>.json", file=sys.stderr)
+    print("\n".join(calls))
+
+
+# ── stats → rows ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def stats_rows(work):
+    """Complete windows from W/stats-*.json, as post_performance-shaped dicts (media_id, window_days, …)."""
+    M = load(os.path.join(work, "matches.json"), {}); m = M.get("matches", {}); platform = M.get("platform", "youtube")
+    by_video = {v["video"]: k for k, v in m.items()}
+    rows = []
+    for f in sorted(glob.glob(os.path.join(work, "stats-*.json"))):
+        d = load(f, {})
+        if d.get("error"): print(f"{f}: error {json.dumps(d['error'])} (skipped)", file=sys.stderr); continue
+        for v in d.get("videos", []):
+            if not v.get("complete") or v["video"] not in by_video: continue
+            t = v.get("totals") or {}
+            if t.get("error"): print(f"{f}: {v['video']} totals error {t}", file=sys.stderr); continue
+            ret = v.get("retention")
+            ret = [[r.get("elapsedVideoTimeRatio"), r.get("audienceWatchRatio"), r.get("relativeRetentionPerformance")]
+                   for r in ret] if isinstance(ret, list) else None
+            bot, rd, no = by_video[v["video"]].split(":")
+            rows.append({"bot": bot, "run_date": rd, "post_no": int(no), "platform": platform, "media_id": v["video"],
+                         "published_at": v.get("published"), "window_days": int(d.get("window_days") or 0),
+                         "window_from": v["from"], "window_to": v["to"], "duration_s": iso_seconds(v.get("duration")),
+                         "views": t.get("views"), "avg_view_s": t.get("averageViewDuration"),
+                         "avg_view_pct": t.get("averageViewPercentage"), "likes": t.get("likes"), "comments": t.get("comments"),
+                         "shares": t.get("shares"), "subs_gained": t.get("subscribersGained"), "retention": ret})
+    return rows
+
+
+def sqlv(v):
+    if v is None: return "NULL"
+    if isinstance(v, (int, float)): return repr(v) if not (isinstance(v, float) and math.isnan(v)) else "NULL"
+    s = str(v)
+    if not re.fullmatch(r"[A-Za-z0-9_:.+\- ]*", s): sys.exit(f"unexpected characters in a value for post_performance: {s!r}")
+    return "'" + s + "'"
+
+
+def cmd_perf_sql(a):
+    rows = stats_rows(a.work)
+    if not rows: print("-- nothing to store"); return
+    cols = ["bot", "run_date", "post_no", "platform", "media_id", "published_at", "window_days", "window_from", "window_to",
+            "duration_s", "views", "avg_view_s", "avg_view_pct", "likes", "comments", "shares", "subs_gained", "retention"]
+    vals = []
+    for r in rows:
+        ret = "NULL" if r["retention"] is None else "'" + json.dumps(r["retention"], separators=(",", ":")) + "'::jsonb"
+        vals.append("(" + ", ".join([sqlv(r[c]) for c in cols[:-1]] + [ret]) + ")")
+    print(f"insert into public.post_performance ({', '.join(cols)})\nvalues\n  " + ",\n  ".join(vals) +
+          "\non conflict (platform, media_id, window_days) do nothing\nreturning bot, run_date, post_no, window_days;")
+
+
+# ── analyze ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def w_at(curve, x):
+    """audience watch ratio at elapsed ratio x (linear between points; the ends held)."""
+    pts = sorted((p[0], p[1]) for p in curve if p[0] is not None and p[1] is not None)
+    if not pts: return None
+    if x <= pts[0][0]: return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1: return y0 + (y1 - y0) * (x - x0) / (x1 - x0) if x1 > x0 else y1
+    return pts[-1][1]
+
+
+NUMERIC = ("duration_s", "views", "avg_view_s", "avg_view_pct", "likes", "comments", "shares", "subs_gained")
+
+
+def numeric(r):
+    """execute_sql hands numeric columns back as strings ("44.9"): make them numbers again."""
+    r = dict(r)
+    for k in NUMERIC:
+        if isinstance(r.get(k), str): r[k] = float(r[k])
+    if isinstance(r.get("retention"), str): r["retention"] = json.loads(r["retention"])
+    return r
+
+
+def engagement(r):
+    v = r.get("views") or 0
+    if v <= 0: return None
+    return sum(CFG["engagement"][k] * (r.get(k) or 0) for k in CFG["engagement"]) / v
+
+
+def features(p):
+    tl = p.get("timeline") or {}
+    if isinstance(tl, str): tl = json.loads(tl)
+    lines = tl.get("lines") or []
+    hook_words = len(re.findall(r"[\w']+", p.get("hook") or ""))
+    secs = float(p.get("seconds") or tl.get("seconds") or 0)
+    f = {"type": p.get("reel_type"), "shape": p.get("shape"), "voice": p.get("voice"), "subject": p.get("subject"),
+         "tier": p.get("tier"), "level": p.get("level"),
+         "tags": None if not lines else ("tagged" if any(l.get("tags") for l in lines) else "untagged"),
+         "hook_words": None if not hook_words else ("≤5" if hook_words <= 5 else "6-9" if hook_words <= 9 else "10+"),
+         "length": None if not secs else ("<30 s" if secs < 30 else "30-45 s" if secs <= 45 else ">45 s")}
+    return {k: v for k, v in f.items() if v}
+
+
+def line_notes(p, r):
+    """Where viewers left, per voice line (and per scene for outreach): lines that lost ≥ min_drop of the audience at
+    ≥ times_typical the post's typical rate. Plus the audience left at 3 s and at the end."""
+    tl = p.get("timeline") or {}
+    if isinstance(tl, str): tl = json.loads(tl)
+    curve, dur = r.get("retention"), r.get("duration_s") or tl.get("seconds")
+    if not curve or not dur: return None
+    w = lambda t: w_at(curve, min(1.0, max(0.0, t / dur)))
+    out = {"at_3s": round(w(3.0), 3), "at_end": round(w(dur), 3), "start": round(w(0), 3), "lines": [], "scenes": []}
+    for kind, items, label in (("lines", tl.get("lines") or [], lambda i, l: l.get("text")),
+                               ("scenes", tl.get("scenes") or [], lambda i, s: s.get("id"))):
+        spans = []
+        for i, it in enumerate(items):
+            t0, t1 = (it["at"], it["at"] + it["dur"]) if kind == "lines" else (it["from"], it["to"])
+            t1 = min(t1, dur)
+            if t1 - t0 < 0.3: continue
+            drop = w(t0) - w(t1); spans.append((i, t0, t1, drop, drop / (t1 - t0), label(i, it), it.get("tags") or []))
+        typical = median([s[4] for s in spans if s[4] > 0]) or 0
+        for i, t0, t1, drop, rate, text, tags in spans:
+            flag = drop >= CFG["line_flag"]["min_drop"] and typical > 0 and rate >= CFG["line_flag"]["times_typical"] * typical
+            out[kind].append({"n": i + 1, "from": round(t0, 2), "to": round(t1, 2), "lost": round(drop, 3),
+                              "x_typical": round(rate / typical, 1) if typical else None, "flag": flag, "text": text, "tags": tags})
+    return out
+
+
+def cmd_analyze(a):
+    today = day(a.date); posts = load(a.posts)
+    platform = load(os.path.join(a.work, "matches.json"), {}).get("platform", "youtube")
+    rows = {(r["media_id"], int(r["window_days"])): numeric(r) for r in load(a.perf) if r.get("platform", "youtube") == platform}
+    for r in stats_rows(a.work): rows[(r["media_id"], r["window_days"])] = r     # this run's fresh reads
+    m = load(os.path.join(a.work, "matches.json"), {}).get("matches", {})
+    res = {"date": a.date, "platform": platform, "bots": {}}
+    md = [f"# Analysis {a.date} ({platform})", "", f"Posts that went to {platform}: {sum(1 for p in posts if posted_title(p, platform))}; "
+          f"matched to a video: {len(m)}.", ""]
+    for bot in ("teaching", "outreach"):
+        P = []
+        for p in posts:
+            if p["bot"] != bot or key(p) not in m: continue
+            v = m[key(p)]; r7 = rows.get((v["video"], 7)); r28 = rows.get((v["video"], 28))
+            P.append({"key": key(p), "slug": p.get("slug"), "hook": p.get("hook"), "video": v["video"], "published": v["published"],
+                      "features": features(p), "r7": r7, "r28": r28, "post": p})
+        scored = [x for x in P if x["r7"] and (x["r7"].get("views") or 0) >= CFG["min_views"] and x["r7"].get("avg_view_pct") is not None]
+        med_pct = median([x["r7"]["avg_view_pct"] for x in scored])
+        med_eng = median([e for e in (engagement(x["r7"]) for x in scored) if e is not None])
+        for x in scored:
+            rp = x["r7"]["avg_view_pct"] / med_pct if med_pct else 1.0
+            e = engagement(x["r7"]); re_ = (e / med_eng) if (med_eng and e is not None) else 1.0
+            x["score"] = round(math.exp(CFG["score"]["retention"] * math.log(max(rp, 1e-3)) + CFG["score"]["engagement"] * math.log(max(re_, 0.05))), 3)
+        for x in P:
+            x["retention"] = line_notes(x["post"], x["r7"]) if x["r7"] else None
+        med_3s = median([x["retention"]["at_3s"] for x in P if x.get("retention")])
+        # patterns: groups with ≥ min_posts scored posts, in dimensions where at least two groups have that many
+        patterns = {}
+        for dim in sorted({d for x in scored for d in x["features"]}):
+            groups = {}
+            for x in scored:
+                if dim in x["features"]: groups.setdefault(x["features"][dim], []).append(x["score"])
+            ok = {g: s for g, s in groups.items() if len(s) >= CFG["min_posts"]}
+            if len(ok) >= 2 or (dim in CFG["dimensions"].get(bot, {}) and ok):
+                patterns[dim] = {g: {"n": len(s), "median_score": round(median(s), 3)} for g, s in sorted(groups.items())}
+        new = [x for x in P if x["r7"] and today - day(x["r7"]["window_to"]) <= dt.timedelta(days=7 + CFG["lag_days"])]
+        res["bots"][bot] = {"posts": len(P), "scored": len(scored), "median_view_pct": med_pct, "median_engagement": med_eng,
+                            "median_at_3s": med_3s, "patterns": patterns,
+                            "per_post": [{k: x.get(k) for k in ("key", "slug", "hook", "video", "features", "score")} |
+                                         {"views_7d": (x["r7"] or {}).get("views"), "view_pct_7d": (x["r7"] or {}).get("avg_view_pct"),
+                                          "views_28d": (x["r28"] or {}).get("views"), "retention": x.get("retention"),
+                                          "new_this_week": x in new} for x in P]}
+        md += [f"## {bot}", "",
+               f"{len(P)} matched post(s), {len(scored)} with a complete 7-day window and ≥ {CFG['min_views']} views. "
+               f"Median % viewed {med_pct if med_pct is None else round(med_pct, 1)}, median engagement per view "
+               f"{med_eng if med_eng is None else round(med_eng, 4)}, median audience left at 3 s {med_3s}.", ""]
+        if scored:
+            md += ["| post | hook | views 7d | % viewed | score | features |", "|---|---|---|---|---|---|"]
+            for x in sorted(scored, key=lambda x: -x["score"]):
+                md.append(f"| {x['key']} | {(x['hook'] or '')[:50]} | {x['r7']['views']} | {x['r7']['avg_view_pct']} | {x['score']} | "
+                          + ", ".join(f"{k}={v}" for k, v in x["features"].items()) + " |")
+            md.append("")
+        if patterns:
+            md += ["Patterns (score = 1 is this bot's median post; only groups of ≥ %d posts count):" % CFG["min_posts"], ""]
+            for dim, g in patterns.items():
+                md.append(f"- {dim}: " + "; ".join(f"{k} ×{v['median_score']} (n={v['n']})" for k, v in g.items()))
+            md.append("")
+        else:
+            md += [f"No patterns yet: no dimension has two groups of ≥ {CFG['min_posts']} scored posts.", ""]
+        for x in new:
+            rt = x.get("retention")
+            if not rt: md.append(f"- {x['key']} ({x['slug']}): no retention curve or no timeline (posted before timelines were recorded)"); continue
+            md.append(f"- {x['key']} ({x['slug']}): audience at 3 s {rt['at_3s']} (bot median {med_3s}), at the end {rt['at_end']}")
+            for kind in ("lines", "scenes"):
+                for s in rt[kind]:
+                    if s["flag"]:
+                        md.append(f"  - {kind[:-1]} {s['n']} ({s['from']}–{s['to']} s) lost {round(100 * s['lost'])} pts, "
+                                  f"{s['x_typical']}× its typical rate: \"{s['text']}\"" + (f" tags {s['tags']}" if s["tags"] else ""))
+        md.append("")
+    os.makedirs(a.work, exist_ok=True)
+    json.dump(res, open(os.path.join(a.work, "analysis.json"), "w"), indent=1, ensure_ascii=False, default=str)
+    open(os.path.join(a.work, "analysis.md"), "w").write("\n".join(md) + "\n")
+    print("\n".join(md))
+
+
+# ── phases, steering, checks ─────────────────────────────────────────────────────────────────────────────────────────
+def repos(s):
+    o, t, i = (os.path.expanduser(x) for x in s.split(","))
+    return {"outreach": o, "teaching": t, "improve": i}
+
+
+def prior_runs(improve, date=None):
+    return len([f for f in glob.glob(os.path.join(improve, "log", "*.md")) if not date or os.path.basename(f) != f"{date}.md"])
+
+
+def phase_for(improve, date=None):
+    n = prior_runs(improve, date) + 1
+    for ph in CFG["phases"]:
+        if ph["until_run"] is None or n <= ph["until_run"]: return n, ph
+    return n, CFG["phases"][-1]
+
+
+def cmd_phase(a):
+    R = repos(a.repos); n, ph = phase_for(R["improve"], a.date)
+    print(json.dumps({"run": n, **ph}, indent=1))
+
+
+def git_show(repo, path):
+    r = subprocess.run(["git", "-C", repo, "show", f"HEAD:{path}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def read_weights(text, dims):
+    try: raw = (json.loads(text).get("weights") or {}) if text else {}
+    except ValueError: raw = {}
+    return {d: {n: float((raw.get(d) or {}).get(n, 1)) for n in names} for d, names in dims.items()}
+
+
+def cmd_steer(a):
+    R = repos(a.repos); n, ph = phase_for(R["improve"], a.date)
+    A = load(os.path.join(a.work, "analysis.json"), {})
+    out = {"run": n, "phase": ph["name"], "bots": {}}
+    for bot, dims in CFG["dimensions"].items():
+        path = os.path.join(R[bot], CFG["repos"][bot]["steering"])
+        cur = read_weights(open(path).read() if os.path.exists(path) else None, dims)
+        pats = ((A.get("bots") or {}).get(bot) or {}).get("patterns") or {}
+        new, why = {}, []
+        for d, names in dims.items():
+            new[d] = {}
+            for name in names:
+                g = (pats.get(d) or {}).get(name)
+                if g and g["n"] >= CFG["min_posts"]:
+                    target = math.exp(math.log(max(g["median_score"], 1e-3)) * g["n"] / (g["n"] + CFG["shrink_k"]))
+                else:
+                    target = cur[d][name]          # no evidence either way: leave it
+                target = min(ph["weight_max"], max(ph["weight_min"], target))
+                step = max(-ph["step"], min(ph["step"], target - cur[d][name]))
+                w = round(round((cur[d][name] + step) / 0.05) * 0.05, 2)   # between the current weight and the target
+                new[d][name] = w
+                if abs(w - cur[d][name]) > 1e-9:
+                    why.append(f"{d} {name}: {cur[d][name]:g} → {w:g}" + (f" (median score {g['median_score']}, n={g['n']})" if g else " (phase limits)"))
+        out["bots"][bot] = {"weights": new, "changes": why}
+        if a.write:
+            doc = json.load(open(path)) if os.path.exists(path) else {}
+            doc["weights"] = new
+            if why: doc["updated"] = a.date
+            open(path, "w").write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+    print(f"run {n}, phase {ph['name']}: {ph['why']}", file=sys.stderr)
+
+
+def feedback_problems(text, old, ph, date):
+    lines = text.splitlines(); bad = []
+    if len(lines) > CFG["feedback"]["max_lines"]: bad.append(f"{len(lines)} lines: {CFG['feedback']['max_lines']} at most, the heading included")
+    if not lines or not lines[0].startswith("# "): bad.append("the first line must stay the '# ' heading")
+    old_set = set((old or "").splitlines())
+    added = [l for l in lines[1:] if l.strip() and l not in old_set]
+    if len(added) > ph["new_lines"]: bad.append(f"{len(added)} new or changed lines: this run ({ph['name']}) allows {ph['new_lines']}")
+    for l in lines[1:]:
+        if not l.strip(): continue
+        if not l.startswith("- "): bad.append(f"not a '- ' bullet: {l[:60]}"); continue
+        if len(l) > CFG["feedback"]["max_chars"]: bad.append(f"longer than {CFG['feedback']['max_chars']} characters: {l[:60]}…")
+        m = EVIDENCE.search(l)
+        if not m: bad.append(f"no evidence tag '[n=<posts>; <date>]' at the end: {l[:60]}"); continue
+        if l in added and m.group(2) != date: bad.append(f"a new line's evidence tag must carry today's date ({date}): {l[:60]}")
+        if int(m.group(1)) < CFG["min_posts"] and not re.search(r"\b(lines?|scenes?)\b|\d\s?s\b", l[:m.start()]):
+            bad.append(f"n={m.group(1)} is fewer than {CFG['min_posts']} posts: only a line- or scene-level retention note may rest on fewer: {l[:60]}")
+        if not re.search(r"\d", l[:m.start()]): bad.append(f"no number behind it (say what was measured): {l[:60]}")
+    return bad
+
+
+def cmd_check(a):
+    R = repos(a.repos); n, ph = phase_for(R["improve"], a.date); bad = []
+    for bot, dims in CFG["dimensions"].items():
+        rp = CFG["repos"][bot]
+        fb = os.path.join(R[bot], rp["feedback"])
+        if os.path.exists(fb):
+            bad += [f"{bot} {rp['feedback']}: {b}" for b in feedback_problems(open(fb).read(), git_show(R[bot], rp["feedback"]), ph, a.date)]
+        else: bad.append(f"{bot}: {rp['feedback']} is missing")
+        sp = os.path.join(R[bot], rp["steering"])
+        try: doc = json.load(open(sp))
+        except (OSError, ValueError) as e: bad.append(f"{bot} {rp['steering']}: unreadable ({e})"); continue
+        extra = set((doc.get("weights") or {})) - set(dims)
+        if extra: bad.append(f"{bot} {rp['steering']}: dimensions it doesn't steer: {sorted(extra)}")
+        old, now = read_weights(git_show(R[bot], rp["steering"]), dims), read_weights(json.dumps(doc), dims)
+        for d, names in dims.items():
+            unknown = set((doc.get("weights") or {}).get(d) or {}) - set(names)
+            if unknown: bad.append(f"{bot} {d}: unknown names {sorted(unknown)}")
+            for name in names:
+                w, w0 = now[d][name], old[d][name]
+                if not (ph["weight_min"] - 1e-9 <= w <= ph["weight_max"] + 1e-9) and abs(w - w0) > 1e-9:
+                    bad.append(f"{bot} {d} {name} = {w:g}: this run ({ph['name']}) keeps weights in {ph['weight_min']:g}–{ph['weight_max']:g}")
+                if abs(w - w0) > ph["step"] + 1e-9:
+                    bad.append(f"{bot} {d} {name}: {w0:g} → {w:g} moves more than {ph['step']:g} in one run ({ph['name']})")
+    print(f"run {n}, phase {ph['name']}: {ph['why']}")
+    if bad: print("NOT READY TO COMMIT"); [print("  - " + b) for b in bad]; sys.exit(1)
+    print("feedback.md and steering.json ok in both bots")
+
+
+def q(v):
+    """A SQL string in printable ASCII only (anything else becomes chr(<code point>)): the trip into an execute_sql call
+    mangles non-ASCII and backslashes (the reel bots' reel_sql.py / teach_sql.py, confirmed 2026-10-14)."""
+    if v is None: return "NULL"
+    parts, run = [], []
+    for ch in str(v):
+        if " " <= ch <= "~" and ch != "\\": run.append("''" if ch == "'" else ch)
+        else:
+            if run: parts.append("'" + "".join(run) + "'"); run = []
+            parts.append(f"chr({ord(ch)})")
+    if run or not parts: parts.append("'" + "".join(run) + "'")
+    return parts[0] if len(parts) == 1 else "(" + " || ".join(parts) + ")"
+
+
+def cmd_run_sql(a):
+    R = repos(a.repos); n, ph = phase_for(R["improve"], a.date)
+    A = load(os.path.join(a.work, "analysis.json"), {})
+    summary = open(a.summary, encoding="utf-8").read().strip()
+    if not summary or len(summary) > 1500: sys.exit("summary: 1-1500 characters (the growth report quotes it)")
+    changes = {"run": n, "phase": ph["name"], "platform": A.get("platform", "youtube"), "bots": {}}
+    for bot, dims in CFG["dimensions"].items():
+        rp = CFG["repos"][bot]
+        old = read_weights(git_show(R[bot], rp["steering"]), dims)
+        sp = os.path.join(R[bot], rp["steering"])
+        now = read_weights(open(sp).read() if os.path.exists(sp) else None, dims)
+        w = [{"dim": d, "name": k, "from": old[d][k], "to": now[d][k]} for d in dims for k in dims[d] if abs(old[d][k] - now[d][k]) > 1e-9]
+        fp = os.path.join(R[bot], rp["feedback"])
+        new_lines = [l for l in (open(fp).read().splitlines() if os.path.exists(fp) else []) if l.startswith("- ")]
+        old_lines = [l for l in (git_show(R[bot], rp["feedback"]) or "").splitlines() if l.startswith("- ")]
+        st = (A.get("bots") or {}).get(bot) or {}
+        changes["bots"][bot] = {"posts": st.get("posts"), "scored": st.get("scored"), "weights": w,
+                                "feedback_added": [l for l in new_lines if l not in old_lines],
+                                "feedback_dropped": [l for l in old_lines if l not in new_lines],
+                                "feedback_lines": len(new_lines)}
+    print("insert into public.improvement_runs (run_date, summary, changes)\nvalues (" + q(a.date) + "::date, " + q(summary) +
+          ", " + q(json.dumps(changes, ensure_ascii=False)) + "::jsonb)\non conflict (run_date) do update set summary = excluded.summary, "
+          "changes = excluded.changes, created_at = now()\nreturning run_date, length(summary) as summary_chars;")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("sql"); s.add_argument("what", choices=["posts", "uploads"]); s.add_argument("--platform", default="youtube")
+    t = sub.add_parser("todo"); t.add_argument("--date", required=True); t.add_argument("--posts", required=True)
+    t.add_argument("--platform", default="youtube")
+    t.add_argument("--uploads", required=True); t.add_argument("--perf"); t.add_argument("--work", required=True)
+    p = sub.add_parser("perf-sql"); p.add_argument("--work", required=True)
+    n = sub.add_parser("analyze"); n.add_argument("--date", required=True); n.add_argument("--posts", required=True)
+    n.add_argument("--perf"); n.add_argument("--work", required=True)
+    st = sub.add_parser("steer"); st.add_argument("--date", required=True); st.add_argument("--work", required=True)
+    st.add_argument("--repos", required=True); st.add_argument("--write", action="store_true")
+    c = sub.add_parser("check"); c.add_argument("--date", required=True); c.add_argument("--repos", required=True)
+    ph = sub.add_parser("phase"); ph.add_argument("--repos", required=True); ph.add_argument("--date")
+    rs = sub.add_parser("run-sql"); rs.add_argument("--date", required=True); rs.add_argument("--work", required=True)
+    rs.add_argument("--repos", required=True); rs.add_argument("--summary", required=True)
+    a = ap.parse_args()
+    {"sql": cmd_sql, "todo": cmd_todo, "perf-sql": cmd_perf_sql, "analyze": cmd_analyze, "steer": cmd_steer,
+     "check": cmd_check, "phase": cmd_phase, "run-sql": cmd_run_sql}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
