@@ -26,12 +26,13 @@ Instagram goes live.
 A scheduled cloud routine, once a week, with all three repositories attached:
 
 1. **Collect.** For every post in the bots' history (`teaching_posts` and `outreach_reels` in the memora-outreach
-   Supabase project), find its YouTube Short and pull its numbers from the YouTube Analytics API: views, average view
-   duration and percentage viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**.
-   Posts are matched to videos by the title recorded when the post was approved, so posting by hand needs no extra step.
+   Supabase project), find its YouTube Short and read its numbers live: views, average view duration and percentage
+   viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
+   videos by the title recorded when the post was approved, so posting by hand needs no extra step.
 2. **Compare fairly.** A new channel's raw view counts are mostly noise, so each post is scored against the channel's
-   own median, at the same age (snapshots at 1, 3, 7 and 28 days), on rates rather than totals: how much of the
-   video people watch, and shares, likes and subscribers per view.
+   own median, at the same age (each video's numbers are read for the same window after it went up, e.g. its first
+   7 days, so nothing needs snapshotting), on rates rather than totals: how much of the video people watch, and
+   shares, likes and subscribers per view. YouTube Analytics lags 2 to 3 days, so posts younger than that wait a week.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** Each bot knows exactly when every voice line was spoken, so a dip in the retention curve points
      at a specific line or scene ("line 3 lost 28 % of viewers in two seconds"). This works from the very first post.
@@ -53,13 +54,27 @@ A scheduled cloud routine, once a week, with all three repositories attached:
   the bots keep exploring and a slow week can't lock in a bad habit.
 - **Performance never outranks the content rules.** No clickbait, no claims the post doesn't show, minor-safe, accurate.
   If the numbers favour something the rules forbid, the rules win and the report says so.
-- **No raw analytics in git.** These repositories are public, so retention curves and per-post numbers live in
-  Supabase. The repositories only hold the conclusions.
+- **No raw analytics in git.** These repositories are public, so retention curves and per-post numbers are read live
+  from YouTube and never committed. The repositories only hold the conclusions.
+- **The keys never leave the database.** It reads YouTube only through Supabase functions, never reads or prints the
+  Vault secrets, and never sets up an OAuth flow of its own.
+
+## How it reaches YouTube
+
+Memora's YouTube access already exists and stays inside Supabase: a read-only OAuth client (Data API v3 and Analytics
+API) whose client id, secret and refresh token are in Vault in the memora-outreach project. `SECURITY DEFINER`
+functions read Vault, call the APIs from inside the database and return numbers only; `anon` and `authenticated`
+can't run them. `public.youtube_weekly_stats()` already serves the weekly growth report with channel totals and the
+week's videos.
+
+This bot needs per-video numbers that function doesn't return (a chosen date window per video, and the retention
+curve), so it gets one more function in the same pattern, proposed as SQL for Armaan to apply, and calls it with the
+service role.
 
 ## What it needs
 
-- The YouTube OAuth access for the Memora channel (YouTube Data API to list the channel's videos, YouTube Analytics API
-  for their numbers), available to the routine's environment.
-- Read access to the memora-outreach Supabase project (post history) and a table for the metric snapshots.
+- One new in-database function next to `youtube_weekly_stats()`, returning per-video metrics for a date window and the
+  audience retention curve. Same Vault-backed client, no new OAuth.
+- The memora-outreach service role, to read the post history and call that function.
 - Push access to memora-outreach-bot and memora-teaching-bot, for the two steering files only.
-- Later: Instagram Graph API access, once Memora is on Instagram.
+- Later: Instagram numbers through the same Vault-and-function pattern, once Memora is on Instagram.
