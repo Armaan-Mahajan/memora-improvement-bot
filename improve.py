@@ -249,6 +249,11 @@ def features(p):
          "tags": None if not lines else ("tagged" if any(l.get("tags") for l in lines) else "untagged"),
          "hook_words": None if not hook_words else ("≤5" if hook_words <= 5 else "6-9" if hook_words <= 9 else "10+"),
          "length": None if not secs else ("<30 s" if secs < 30 else "30-45 s" if secs <= 45 else ">45 s")}
+    # what the weights steer must mean what it means to the bot today: the name it uses now where the database keeps an
+    # older one, and nothing from before its current format (such a reel still counts in the bot's median)
+    old_format = str(p["run_date"])[:10] < CFG["format_since"].get(p["bot"], "")
+    for d in CFG["dimensions"].get(p["bot"], []):
+        f[d] = None if old_format else CFG["stored_as"].get(p["bot"], {}).get(d, {}).get(f[d], f[d])
     return {k: v for k, v in f.items() if v}
 
 
@@ -310,7 +315,7 @@ def cmd_analyze(a):
             for x in scored:
                 if dim in x["features"]: groups.setdefault(x["features"][dim], []).append(x["score"])
             ok = {g: s for g, s in groups.items() if len(s) >= CFG["min_posts"]}
-            if len(ok) >= 2 or (dim in CFG["dimensions"].get(bot, {}) and ok):
+            if len(ok) >= 2 or (dim in CFG["dimensions"].get(bot, []) and ok):
                 patterns[dim] = {g: {"n": len(s), "median_score": round(median(s), 3)} for g, s in sorted(groups.items())}
         new = [x for x in P if x["r7"] and today - day(x["r7"]["window_to"]) <= dt.timedelta(days=7 + CFG["lag_days"])]
         res["bots"][bot] = {"posts": len(P), "scored": len(scored), "median_view_pct": med_pct, "median_engagement": med_eng,
@@ -385,11 +390,20 @@ def read_weights(text, dims):
     return {d: {n: float((raw.get(d) or {}).get(n, 1)) for n in names} for d, names in dims.items()}
 
 
+def steered(repo, bot):
+    """{dimension: [names]} this bot lets us steer. The names are the ones in its own steering.json at its last commit,
+    so a type or shape it renames is followed here instead of living in a second list that falls behind (2026-12-23)."""
+    try: w = json.loads(git_show(repo, CFG["repos"][bot]["steering"]) or "{}").get("weights") or {}
+    except ValueError: w = {}
+    return {d: list(w.get(d) or {}) for d in CFG["dimensions"][bot]}
+
+
 def cmd_steer(a):
     R = repos(a.repos); n, ph = phase_for(R["improve"], a.date)
     A = load(os.path.join(a.work, "analysis.json"), {})
     out = {"run": n, "phase": ph["name"], "bots": {}}
-    for bot, dims in CFG["dimensions"].items():
+    for bot in CFG["dimensions"]:
+        dims = steered(R[bot], bot)
         path = os.path.join(R[bot], CFG["repos"][bot]["steering"])
         cur = read_weights(open(path).read() if os.path.exists(path) else None, dims)
         pats = ((A.get("bots") or {}).get(bot) or {}).get("patterns") or {}
@@ -440,8 +454,8 @@ def feedback_problems(text, old, ph, date):
 
 def cmd_check(a):
     R = repos(a.repos); n, ph = phase_for(R["improve"], a.date); bad = []
-    for bot, dims in CFG["dimensions"].items():
-        rp = CFG["repos"][bot]
+    for bot in CFG["dimensions"]:
+        dims, rp = steered(R[bot], bot), CFG["repos"][bot]
         fb = os.path.join(R[bot], rp["feedback"])
         if os.path.exists(fb):
             bad += [f"{bot} {rp['feedback']}: {b}" for b in feedback_problems(open(fb).read(), git_show(R[bot], rp["feedback"]), ph, a.date)]
@@ -486,8 +500,8 @@ def cmd_run_sql(a):
     summary = open(a.summary, encoding="utf-8").read().strip()
     if not summary or len(summary) > 1500: sys.exit("summary: 1-1500 characters (the growth report quotes it)")
     changes = {"run": n, "phase": ph["name"], "platform": A.get("platform", "youtube"), "bots": {}}
-    for bot, dims in CFG["dimensions"].items():
-        rp = CFG["repos"][bot]
+    for bot in CFG["dimensions"]:
+        dims, rp = steered(R[bot], bot), CFG["repos"][bot]
         old = read_weights(git_show(R[bot], rp["steering"]), dims)
         sp = os.path.join(R[bot], rp["steering"])
         now = read_weights(open(sp).read() if os.path.exists(sp) else None, dims)

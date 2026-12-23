@@ -37,7 +37,10 @@ changes nothing and says it's waiting.
 - `RUNBOOK.md`: what the weekly routine does, stage by stage.
 - `improve.py`: matching posts to Shorts, scoring, line-by-line retention notes, the weights, and the checks that hold
   each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
-- `config.json`: thresholds, phases, and which assignment dimensions each bot lets it steer.
+- `config.json`: thresholds, phases, and which assignment dimensions each bot lets it steer. The names inside a dimension
+  (`course`, `puzzle`, …) are not listed here: they come from the bot's own `steering.json`, as last committed. If the
+  database stores a name under an older one, `stored_as` maps it; `format_since` is the first day of a bot's current
+  format, and older posts don't count towards its types and shapes.
 - `supabase/improvement_bot.sql`: the proposed functions and table (not applied until Armaan runs it).
 - `log/<date>.md`: one short entry per run: what changed and why. Its count sets the phase.
 - `tests/`: `python3 -m pytest -q tests/` runs the whole flow on made-up data.

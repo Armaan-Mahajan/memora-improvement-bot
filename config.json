@@ -67,33 +67,23 @@
   }
  ],
  "dimensions": {
+  "outreach": [
+   "type",
+   "shape"
+  ],
+  "teaching": [
+   "shape"
+  ]
+ },
+ "stored_as": {
   "outreach": {
-   "type": [
-    "agent",
-    "adaptive",
-    "quiz",
-    "overview",
-    "flashcards",
-    "autopilot"
-   ],
-   "shape": [
-    "cold-open",
-    "question",
-    "walkthrough",
-    "reaction",
-    "mistake",
-    "challenge"
-   ]
-  },
-  "teaching": {
-   "shape": [
-    "puzzle",
-    "build-up",
-    "wrong-guess",
-    "picture-first",
-    "backwards"
-   ]
+   "type": {
+    "agent": "course"
+   }
   }
+ },
+ "format_since": {
+  "outreach": "2026-12-15"
  },
  "repos": {
   "outreach": {

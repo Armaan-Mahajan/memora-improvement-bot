@@ -95,7 +95,8 @@ python3 ~/ib/improve.py steer --date $D --work ~/improve-run --repos ~/ob,~/tb,~
 ```
 
 writes both bots' `steering.json` with the weights the evidence supports, inside this phase's limits. Don't edit the
-weights by hand. Keep its output for the log and the report.
+weights by hand, and don't add or rename anything in the file: the bot owns those names. Keep its output for the log and
+the report.
 
 ## 6. Rewrite feedback.md
 
