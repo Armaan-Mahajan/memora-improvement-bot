@@ -14,9 +14,10 @@ connector (execute_sql on dtyiuknezuzqohdxicbg) and saves each result as JSON fo
   improve.py run-sql  --date D --work W --repos OUT,TEACH,IMPROVE --summary summary.txt
                                             insert SQL for this run's improvement_runs row (the growth report reads it):
                                             the summary, and the weight and feedback.md changes against the last commit
-  improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W
+  improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W [--repos OUT,TEACH,IMPROVE]
                                             the posts by YouTube's own % viewed, each bot's median, patterns between
-                                            groups of posts, line-by-line retention notes: W/analysis.json and .md
+                                            groups of posts, line-by-line retention notes: W/analysis.json and .md.
+                                            With --repos, also how the topics from the weekly search (research.py) did
   improve.py steer    --date D --work W --repos OUT,TEACH,IMPROVE [--write]
                                             the assignment weights the evidence supports, within this run's phase
                                             limits; --write puts them in both bots' steering.json
@@ -300,6 +301,28 @@ LISTED = (("view_pct", "avg_view_pct"), ("views", "views"), ("likes", "likes"), 
           ("shares", "shares"), ("new_subscribers", "subs_gained"))      # per post, as YouTube gives them; the first one ranks
 
 
+def picked_topics(R):
+    """{bot: {topic: the day Armaan picked it from the weekly search}}, from the marks research.py leaves in topics.json"""
+    out = {}
+    for bot, rp in CFG["repos"].items():
+        p = os.path.join(R[bot], rp["topics"])
+        T = json.load(open(p, encoding="utf-8"))["topics"] if os.path.exists(p) else []
+        out[bot] = {t["slug"]: str(t["research"])[:10] for t in T if t.get("research")}
+    return out
+
+
+def beside_the_rest(compared):
+    """The Shorts on picked topics next to the bot's others made since the first of them: two medians each, as YouTube
+    counts them and never divided by one another. None before the first one has a full week."""
+    picked = [x for x in compared if x["research"]]
+    if not picked: return None
+    since = min(str(x["post"]["run_date"])[:10] for x in picked)
+    others = [x for x in compared if not x["research"] and str(x["post"]["run_date"])[:10] >= since]
+    pct, views = (lambda xs: median([x["r7"]["avg_view_pct"] for x in xs])), (lambda xs: median([x["r7"]["views"] for x in xs]))
+    return {"posts": len(picked), "median_view_pct": pct(picked), "median_views": views(picked), "others": len(others),
+            "others_median_view_pct": pct(others), "others_median_views": views(others), "since": since}
+
+
 def post_table(xs):
     """The posts, best % viewed first, with YouTube's other numbers beside it."""
     n = lambda v: "" if v is None else int(v) if float(v).is_integer() else v
@@ -307,7 +330,7 @@ def post_table(xs):
     for x in sorted(xs, key=lambda x: -x["r7"]["avg_view_pct"]):
         md.append(f"| {x['key']} | {(x['hook'] or '')[:50]} | {x['r7']['avg_view_pct']} | "
                   + " | ".join(str(n(x["r7"].get(k))) for _, k in LISTED[1:]) + " | "
-                  + ", ".join(f"{k}={v}" for k, v in x["features"].items()) + " |")
+                  + ", ".join(f"{k}={v}" for k, v in x["features"].items()) + (", topic from the weekly search" if x["research"] else "") + " |")
     return md + [""]
 
 
@@ -317,6 +340,7 @@ def cmd_analyze(a):
     rows = {(r["media_id"], int(r["window_days"])): numeric(r) for r in load(a.perf) if r.get("platform", "youtube") == platform}
     for r in stats_rows(a.work): rows[(r["media_id"], r["window_days"])] = r     # this run's fresh reads
     m = load(os.path.join(a.work, "matches.json"), {}).get("matches", {})
+    marks = picked_topics(repos(a.repos)) if a.repos else {}
     res = {"date": a.date, "platform": platform, "bots": {}}
     md = [f"# Analysis {a.date} ({platform})", "", f"Posts that went to {platform}: {sum(1 for p in posts if posted_title(p, platform))}; "
           f"matched to a video: {len(m)}.", ""]
@@ -329,6 +353,7 @@ def cmd_analyze(a):
                       "features": features(p), "r7": r7, "r28": r28, "post": p})
         for x in P:
             x["compared"] = comparable(x["post"], x["r7"])
+            x["research"] = marks.get(bot, {}).get(x["post"].get("topic"), "9999") <= str(x["post"]["run_date"])[:10]
             x["retention"] = line_notes(x["post"], x["r7"]) if x["r7"] else None
         compared = [x for x in P if x["compared"]]
         longer = [x for x in P if x["r7"] and x["r7"].get("avg_view_pct") is not None and seconds(x["post"], x["r7"]) > CFG["compare_up_to_s"]]
@@ -343,10 +368,11 @@ def cmd_analyze(a):
             ok = {g: s for g, s in groups.items() if len(s) >= CFG["min_posts"]}
             if len(ok) >= 2 or (dim in CFG["dimensions"].get(bot, []) and ok):
                 patterns[dim] = {g: {"n": len(s), "median_view_pct": round(median(s), 1)} for g, s in sorted(groups.items())}
+        searched = beside_the_rest(compared)
         new = [x for x in P if x["r7"] and today - day(x["r7"]["window_to"]) <= dt.timedelta(days=7 + CFG["lag_days"])]
         res["bots"][bot] = {"posts": len(P), "compared": len(compared), "median_view_pct": med_pct, "median_at_3s": med_3s,
-                            "patterns": patterns,
-                            "per_post": [{k: x.get(k) for k in ("key", "slug", "hook", "video", "features", "compared")} |
+                            "patterns": patterns, "research": searched,
+                            "per_post": [{k: x.get(k) for k in ("key", "slug", "hook", "video", "features", "compared", "research")} |
                                          {f"{n}_7d": (x["r7"] or {}).get(k) for n, k in LISTED} |
                                          {"views_28d": (x["r28"] or {}).get("views"), "retention": x.get("retention"),
                                           "new_this_week": x in new} for x in P]}
@@ -358,6 +384,10 @@ def cmd_analyze(a):
         if longer:
             md += [f"Longer posts (over {CFG['compare_up_to_s']} s): not compared, since a longer video is watched to a smaller share "
                    "whatever its shape.", ""] + post_table(longer)
+        if searched:
+            show = lambda n, p, v: f"{n} Short(s)" + ("" if p is None else f", median % viewed {round(p, 1)}, median views {round(v)}")
+            md += [f"Topics from the weekly search: {show(searched['posts'], searched['median_view_pct'], searched['median_views'])}. The others since "
+                   f"{searched['since']}: {show(searched['others'], searched['others_median_view_pct'], searched['others_median_views'])}.", ""]
         if patterns:
             md += [f"Patterns (each group's median % viewed; only groups of ≥ {CFG['min_posts']} posts count):", ""]
             for dim, g in patterns.items():
@@ -556,7 +586,7 @@ def main():
     t.add_argument("--uploads", required=True); t.add_argument("--perf"); t.add_argument("--work", required=True)
     p = sub.add_parser("perf-sql"); p.add_argument("--work", required=True)
     n = sub.add_parser("analyze"); n.add_argument("--date", required=True); n.add_argument("--posts", required=True)
-    n.add_argument("--perf"); n.add_argument("--work", required=True)
+    n.add_argument("--perf"); n.add_argument("--work", required=True); n.add_argument("--repos")
     st = sub.add_parser("steer"); st.add_argument("--date", required=True); st.add_argument("--work", required=True)
     st.add_argument("--repos", required=True); st.add_argument("--write", action="store_true")
     c = sub.add_parser("check"); c.add_argument("--date", required=True); c.add_argument("--repos", required=True)

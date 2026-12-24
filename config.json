@@ -79,12 +79,38 @@
  "repos": {
   "outreach": {
    "steering": "reels/steering.json",
-   "feedback": "reels/feedback.md"
+   "feedback": "reels/feedback.md",
+   "topics": "topics.json"
   },
   "teaching": {
    "steering": "steering.json",
-   "feedback": "feedback.md"
+   "feedback": "feedback.md",
+   "topics": "topics.json"
   }
+ },
+ "research": {
+  "searches": {
+   "teaching": [
+    "physics animation explained",
+    "visual math proof",
+    "physics simulation explained",
+    "math explained visually"
+   ],
+   "outreach": [
+    "algebra explained",
+    "physics concepts explained",
+    "geometry explained",
+    "chemistry explained"
+   ]
+  },
+  "filters": "Type: Shorts, Upload date: last 3 months, Subscribers: under 100,000",
+  "took_off": "5x or more",
+  "at_most": 5,
+  "min_shorts": 15,
+  "min_channels": 3,
+  "times_as_common": 2,
+  "reused_after_days": 90,
+  "enough_posts": 8
  },
  "platforms": {
   "youtube": {

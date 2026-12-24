@@ -1,5 +1,5 @@
 """End-to-end checks of improve.py on made-up data: python3 -m pytest -q tests/  (no network, no Supabase)."""
-import json, os, subprocess, sys
+import json, os, shutil, subprocess, sys
 
 import pytest
 
@@ -19,10 +19,18 @@ def run(*args, ok=True):
 def git(repo, *args): subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True)
 
 
+def places(root): return {k: str(root / k) for k in ("outreach", "teaching", "improve")}, str(root / "work")
+
+
 @pytest.fixture
-def world(tmp_path):
-    """Three tiny git repos laid out like the real ones, and 8 teaching + 8 outreach posts with Shorts."""
-    R = {k: str(tmp_path / k) for k in ("outreach", "teaching", "improve")}
+def world(world_once, tmp_path):
+    """Three tiny git repos laid out like the real ones, and 8 teaching + 8 outreach posts with Shorts: a copy for each test."""
+    shutil.copytree(world_once, tmp_path / "w"); return places(tmp_path / "w")
+
+
+@pytest.fixture(scope="session")
+def world_once(tmp_path_factory):
+    root = tmp_path_factory.mktemp("world"); R, W = places(root)
     for k, (steer, fb) in {"outreach": ("reels/steering.json", "reels/feedback.md"), "teaching": ("steering.json", "feedback.md")}.items():
         os.makedirs(os.path.dirname(os.path.join(R[k], steer)), exist_ok=True)
         json.dump({"weights": {d: {n: 1 for n in names} for d, names in NAMES[k].items()}}, open(os.path.join(R[k], steer), "w"))
@@ -31,7 +39,7 @@ def world(tmp_path):
     for r in R.values():
         git(r, "init", "-q"); git(r, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "0")
         git(r, "add", "-A"); git(r, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "1")
-    W = str(tmp_path / "work"); os.makedirs(W)
+    os.makedirs(W)
     posts, uploads, stats = [], [], {"window_days": 7, "lag_days": 2, "videos": []}
     shapes = ["puzzle", "puzzle", "puzzle", "build-up", "build-up", "build-up", "wrong-guess", "wrong-guess"]
     for i in range(8):
@@ -55,7 +63,7 @@ def world(tmp_path):
                                                "likes": 10 if good else 4, "shares": 1, "comments": 0, "subscribersGained": 1 if good else 0}})
     json.dump(posts, open(f"{W}/posts.json", "w")); json.dump([{"youtube_uploads": {"videos": uploads}}], open(f"{W}/uploads.json", "w"))
     json.dump([{"youtube_video_stats": stats}], open(f"{W}/stats-1.json", "w"))
-    return R, W
+    return root
 
 
 def repos(R): return ",".join(R[k] for k in ("outreach", "teaching", "improve"))

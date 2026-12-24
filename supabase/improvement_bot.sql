@@ -1,5 +1,5 @@
--- PROPOSED (not applied). For Armaan to run in the Supabase SQL editor (memora-outreach, dtyiuknezuzqohdxicbg). The
--- weekly routine never applies schema changes. Kept here as the record once applied.
+-- Applied by Armaan (in use since the first weekly run, 2026-12-20) in the memora-outreach project, dtyiuknezuzqohdxicbg. The
+-- weekly routine never applies schema changes. Kept here as the record.
 --
 -- What memora-improvement-bot needs beyond public.youtube_weekly_stats(), built the same way: SECURITY DEFINER, empty
 -- search_path, the Vault-backed private.yt_access_token() / private.yt_get() / private.yt_rows(), numbers only out,

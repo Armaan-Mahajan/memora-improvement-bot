@@ -5,7 +5,7 @@ into reels; [memora-teaching-bot](https://github.com/Armaan-Mahajan/memora-teach
 or physics per post. Neither knows how its earlier posts did. This one closes that loop: once a week it reads how the
 posts actually performed and steers what the other two make next.
 
-It changes two things in each bot, and nothing else:
+It changes two things in each bot every week, and a third only when Armaan says so:
 
 1. **The assignment.** Each bot's daily plan starts from an assignment (which reel types, topics, shapes and voices).
    This bot tilts it towards what has been working, without starving anything else.
@@ -13,14 +13,14 @@ It changes two things in each bot, and nothing else:
    building a scene. It holds specific, evidenced adjustments ("open on the moving picture, not the question: the 3
    reels that did were watched further through"). The bot rewrites it every week: it keeps what still holds, drops
    what doesn't, and adds what's new.
+3. **Topics.** Only ones Armaan picked from the weekly topic search (below).
 
 Like the other two, it posts nothing and never touches the real accounts. It reads numbers and edits text.
 
 ## Status
 
-Built; the first weekly run is Sunday 13 December 2026. YouTube first; Instagram follows once Memora's Instagram goes
-live. Before it can read any numbers, Armaan applies three proposed SQL files (below). Until then each run stops early,
-changes nothing and says it's waiting.
+Runs every Sunday at 16:40 IST; the first run with numbers was 20 December 2026. YouTube only so far. The SQL files it
+needs (below) are applied.
 
 **The first weeks change little, on purpose.** A young channel's numbers are noisy, so the bot ramps up by run count
 (`config.json` "phases"), and `improve.py` enforces it:
@@ -37,12 +37,14 @@ changes nothing and says it's waiting.
 - `RUNBOOK.md`: what the weekly routine does, stage by stage.
 - `improve.py`: matching posts to Shorts, comparing them, line-by-line retention notes, the weights, and the checks that
   hold each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
-- `config.json`: thresholds, phases, and which assignment dimensions each bot lets it steer. The names inside a dimension
-  (`course`, `puzzle`, …) are not listed here: they come from the bot's own `steering.json`, as last committed. If the
-  database stores a name under an older one, `stored_as` maps it; `format_since` is the first day of a bot's current
-  format, and older posts don't count towards its types and shapes.
-- `supabase/improvement_bot.sql`: the proposed functions and table (not applied until Armaan runs it).
-- `log/<date>.md`: one short entry per run: what changed and why. Its count sets the phase.
+- `research.py`: the weekly topic search. It asks for it, holds what comes back to the pasted text and to both bots'
+  lists, and adds the topics Armaan names.
+- `config.json`: thresholds, phases, the searches, and which assignment dimensions each bot lets it steer. The names
+  inside a dimension (`course`, `puzzle`, …) are not listed here: they come from the bot's own `steering.json`, as last
+  committed. If the database stores a name under an older one, `stored_as` maps it; `format_since` is the first day of a
+  bot's current format, and older posts don't count towards its types and shapes.
+- `supabase/improvement_bot.sql`: the functions and tables it uses (applied).
+- `log/<date>.md`: one short entry per run: what changed and why, and which topics were picked. Its count sets the phase.
 - `tests/`: `python3 -m pytest -q tests/` runs the whole flow on made-up data.
 
 In the bots: `reels/steering.json` and `reels/feedback.md` (outreach), `steering.json` and `feedback.md` (teaching).
@@ -71,19 +73,41 @@ A scheduled cloud routine, once a week, with all three repositories attached:
      counts with at least three posts on each side, and only the last 120 days count.
 4. **Steer.** Edit each bot's assignment weights and rewrite its `feedback.md`, then commit both to that bot's `main`,
    so the bot's next daily run picks them up.
-5. **Report.** Write the week's numbers, what changed and why into a short report for Armaan.
+5. **Report.** Write the week's numbers, what changed and why into a short report for Armaan. It ends with the week's
+   topic search.
+
+## The weekly topic search
+
+Our channel is too small for its own numbers to say much about topics. Other small channels have Shorts that take off, and
+YouTube Studio's Research page shows which: its outlier score says how many times more views a video got than its channel
+usually gets ([YouTube Help](https://support.google.com/youtube/answer/17232321)).
+
+- **Armaan searches, the bot compares.** Each week's report asks for one search per bot, pasted twice: the Shorts with an
+  outlier score of 5x or more, and the same search without that filter. About five minutes; skipping it changes nothing.
+- **What counts:** a subject that took off on at least three channels and is at least twice as common among the Shorts
+  that took off as among the others. The bot sorts the Shorts by subject, `research.py check` does the counting.
+- **Armaan picks** from up to five topics, by number. Only those go into the bots' `topics.json`, marked with the day. Each
+  bot uses a marked topic first, one a day at most, within its own rules. We borrow the subject and the kind of question;
+  the titles, scripts and pictures are ours.
+- **It has to earn its place.** Once a bot has 8 Shorts on picked topics with a full week of numbers, they're set beside
+  its other Shorts from the same weeks. If they were neither watched further nor seen more, the bot stops asking.
+
+Why it's done by hand: YouTube's [terms](https://www.youtube.com/static?template=terms) bar automated collecting without
+permission, and its [API rules](https://developers.google.com/youtube/terms/developer-policies) (III.E) bar working out
+such a score ourselves or combining other channels' numbers. The full reasoning is in memora-outreach-bot,
+`docs/superpowers/specs/2026-12-23-niche-research-design.md`.
 
 ## Rules it works under
 
-- **It only edits the steering files** (the assignment weights and `feedback.md`) in the other two repositories. Never
-  their code, runbooks, kit, content rules or accuracy contract.
+- **It only edits the steering files** (the assignment weights and `feedback.md`) in the other two repositories, and adds
+  the topics Armaan picked. Never their code, runbooks, kit, content rules or accuracy contract.
 - **Every `feedback.md` line is specific and evidenced:** what to do differently in the script or the scene, what was
   measured behind it, and over how many posts. No generic advice ("make better hooks"), and nothing from fewer than three
   posts except line-level retention notes about a single post.
 - **20 lines, hard limit.** Old lines can stay as long as the data still backs them; the file never grows past 20.
 - **Nothing gets starved.** The assignment tilt is bounded (weights 0.5–2 at most, and much less in the first weeks):
   every reel type and shape keeps coming round, so the bots keep exploring and a slow week can't lock in a bad habit.
-  Topics, voices, subject and tier balance aren't steered at all.
+  Voices, subject and tier balance aren't steered at all, and topics only by Armaan's picks.
 - **Performance never outranks the content rules.** No clickbait, no claims the post doesn't show, minor-safe, accurate.
   If the numbers favour something the rules forbid, the rules win and the report says so.
 - **No YouTube numbers in git.** These repositories are public, and YouTube lets us combine our own channel's numbers only
@@ -103,8 +127,8 @@ can't run them. `public.youtube_weekly_stats()` already serves the weekly growth
 week's videos.
 
 This bot needs per-video numbers that function doesn't return (each video's own first 7 and 28 days, and the
-retention curve), so it gets two more functions in the same pattern, proposed as SQL for Armaan to apply, and the
-routine calls them through the Supabase connector.
+retention curve), so it has two more functions in the same pattern, and the routine calls them through the Supabase
+connector.
 
 ## What it needs
 
@@ -114,7 +138,7 @@ routine calls them through the Supabase connector.
   and memora-outreach-bot `reels/supabase/outreach_reels_timeline.sql` (when each voice line was said; the teaching
   post's shape). The bots record these at "sent" once the columns exist.
 - The Supabase connector on the routine, to read the post history and call those functions.
-- Push access to memora-outreach-bot and memora-teaching-bot, for the two steering files only.
+- Push access to memora-outreach-bot and memora-teaching-bot, for the two steering files and the picked topics only.
 - The growth report: each run writes one row to `improvement_runs` (a short summary and what changed), which the Sunday
   "Memora weekly growth" routine reads.
 
