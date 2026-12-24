@@ -8,18 +8,9 @@
  ],
  "batch": 10,
  "min_views": 20,
+ "compare_up_to_s": 45,
  "min_posts": 3,
  "shrink_k": 5,
- "score": {
-  "retention": 0.7,
-  "engagement": 0.3
- },
- "engagement": {
-  "likes": 1,
-  "comments": 1,
-  "shares": 2,
-  "subs_gained": 5
- },
  "line_flag": {
   "min_drop": 0.08,
   "times_typical": 2.0

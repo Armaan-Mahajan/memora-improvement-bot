@@ -11,7 +11,7 @@ It changes two things in each bot, and nothing else:
    This bot tilts it towards what has been working, without starving anything else.
 2. **`feedback.md`.** A short file, **20 Markdown lines at most**, that each bot reads before writing a script or
    building a scene. It holds specific, evidenced adjustments ("open on the moving picture, not the question: the 3
-   reels that did had 1.6× the average % viewed"). The bot rewrites it every week: it keeps what still holds, drops
+   reels that did were watched further through"). The bot rewrites it every week: it keeps what still holds, drops
    what doesn't, and adds what's new.
 
 Like the other two, it posts nothing and never touches the real accounts. It reads numbers and edits text.
@@ -35,8 +35,8 @@ changes nothing and says it's waiting.
 ## Files
 
 - `RUNBOOK.md`: what the weekly routine does, stage by stage.
-- `improve.py`: matching posts to Shorts, scoring, line-by-line retention notes, the weights, and the checks that hold
-  each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
+- `improve.py`: matching posts to Shorts, comparing them, line-by-line retention notes, the weights, and the checks that
+  hold each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
 - `config.json`: thresholds, phases, and which assignment dimensions each bot lets it steer. The names inside a dimension
   (`course`, `puzzle`, …) are not listed here: they come from the bot's own `steering.json`, as last committed. If the
   database stores a name under an older one, `stored_as` maps it; `format_since` is the first day of a bot's current
@@ -56,10 +56,14 @@ A scheduled cloud routine, once a week, with all three repositories attached:
    Supabase project), find its YouTube Short and read its numbers: views, average view duration and percentage
    viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
    videos by the title recorded when the post was approved, so posting by hand needs no extra step.
-2. **Compare fairly.** A new channel's raw view counts are mostly noise, so each post is scored against the channel's
-   own median, at the same age (each video's numbers cover its own first 7 days, and later its first 28, stored once
-   that window has closed), on rates rather than totals: how much of the video people watch, and shares, likes and
-   subscribers per view. YouTube Analytics lags 2 to 3 days, so a window is read the week after it closes.
+2. **Compare fairly.** One number ranks the posts: YouTube's average percentage viewed, as YouTube gives it, next to the
+   bot's own median. A new channel's raw view counts are mostly noise. Views, likes, comments, shares and new subscribers
+   are listed beside it and never mixed in: YouTube's rules for its API bar new scores made from its numbers
+   ([Developer Policies](https://developers.google.com/youtube/terms/developer-policies), III.E) unless you apply for
+   [extra terms](https://developers.google.com/youtube/terms/derived-metrics-policy). Posts are compared at the same age
+   (each video's own first 7 days, and later its first 28, stored once that window has closed; YouTube Analytics lags 2 to
+   3 days, so a window is read the week after it closes) and at a similar length: people watch a smaller share of a longer
+   video whatever its shape, so only posts up to 45 s count, and longer ones are listed on their own.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** Each bot knows exactly when every voice line was spoken, so a dip in the retention curve points
      at a specific line or scene ("line 3 lost 28 % of viewers in two seconds"). This works from the very first post.
@@ -73,8 +77,8 @@ A scheduled cloud routine, once a week, with all three repositories attached:
 
 - **It only edits the steering files** (the assignment weights and `feedback.md`) in the other two repositories. Never
   their code, runbooks, kit, content rules or accuracy contract.
-- **Every `feedback.md` line is specific and evidenced:** what to do differently in the script or the scene, and the
-  numbers behind it, with how many posts. No generic advice ("make better hooks"), and nothing from fewer than three
+- **Every `feedback.md` line is specific and evidenced:** what to do differently in the script or the scene, what was
+  measured behind it, and over how many posts. No generic advice ("make better hooks"), and nothing from fewer than three
   posts except line-level retention notes about a single post.
 - **20 lines, hard limit.** Old lines can stay as long as the data still backs them; the file never grows past 20.
 - **Nothing gets starved.** The assignment tilt is bounded (weights 0.5–2 at most, and much less in the first weeks):
@@ -82,9 +86,11 @@ A scheduled cloud routine, once a week, with all three repositories attached:
   Topics, voices, subject and tier balance aren't steered at all.
 - **Performance never outranks the content rules.** No clickbait, no claims the post doesn't show, minor-safe, accurate.
   If the numbers favour something the rules forbid, the rules win and the report says so.
-- **No raw analytics in git.** These repositories are public, so retention curves and per-post numbers are read live
-  read through Supabase and stored there (`post_performance`), never committed. The repositories only hold the
-  conclusions.
+- **No YouTube numbers in git.** These repositories are public, and YouTube lets us combine our own channel's numbers only
+  if nobody but the channel's owner sees the result (Developer Policies, III.E). So retention curves, per-post numbers and
+  medians are read through Supabase and stored there (`post_performance`, `improvement_runs`), never committed. The
+  repositories only hold the conclusions: which way something went, and over how many posts. `improve.py check` refuses a
+  `feedback.md` line with a YouTube figure in it. The figures go in the report to Armaan.
 - **The keys never leave the database.** It reads YouTube only through Supabase functions, never reads or prints the
   Vault secrets, and never sets up an OAuth flow of its own.
 

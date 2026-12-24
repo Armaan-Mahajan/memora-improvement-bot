@@ -82,11 +82,15 @@ If `post_performance` exists, store the complete windows so later runs don't rea
 python3 ~/ib/improve.py analyze --date $D --posts ~/improve-run/posts.json --perf ~/improve-run/perf.json --work ~/improve-run
 ```
 
-Read `~/improve-run/analysis.md` in full. Per bot it scores each post against that bot's own median post (score 1 =
-median; 70 % how much of the video people watched, 30 % likes, comments, shares and subscribers per view), lists the
-patterns that have at least three posts on each side, and for posts whose 7-day window closed this week, where viewers
-left: the audience still there at 3 seconds and at the end, and the voice lines (and outreach scenes) that lost an
-unusual share of it, quoted.
+Read `~/improve-run/analysis.md` in full. Per bot it lists the posts by the percentage people watched, as YouTube gives
+it, next to that bot's median, with views, likes, comments, shares and new subscribers beside it. Posts over 45 s are
+listed separately and compared with nothing. Then the patterns that have at least three posts on each side (each group's
+median % viewed), and for posts whose 7-day window closed this week, where viewers left: the audience still there at 3
+seconds and at the end, and the voice lines (and outreach scenes) that lost an unusual share of it, quoted.
+
+**Never make a score of your own** from these numbers, here or in the report (likes per view, a mix of two of them, views
+against the channel's usual): YouTube's API rules forbid it (README "Compare fairly"). Compare groups of our own posts by
+% viewed, and quote everything else as given.
 
 ## 5. Steer the assignment
 
@@ -95,8 +99,8 @@ python3 ~/ib/improve.py steer --date $D --work ~/improve-run --repos ~/ob,~/tb,~
 ```
 
 writes both bots' `steering.json` with the weights the evidence supports, inside this phase's limits. Don't edit the
-weights by hand, and don't add or rename anything in the file: the bot owns those names. Keep its output for the log and
-the report.
+weights by hand, and don't add or rename anything in the file: the bot owns those names. Keep its output: the log takes
+each `change` and its number of `posts`, the report the percentages too.
 
 ## 6. Rewrite feedback.md
 
@@ -105,7 +109,7 @@ most, its `# ` heading included**. Each bot reads its own file before writing sc
 be about that bot's reels and say what to do differently, concretely:
 
 ```
-- <what to do differently in the script or the scene>: <what was measured, with the numbers> [n=<posts>; <date>]
+- <what to do differently in the script or the scene>: <what was measured and which way it went> [n=<posts>; <date>]
 ```
 
 - **Keep** a line while the data still backs it (leave it unchanged, date included). **Drop** a line the newer posts
@@ -113,8 +117,11 @@ be about that bot's reels and say what to do differently, concretely:
   a changed line counts as new and carries today's date.
 - **Evidence:** a pattern line needs at least 3 posts (`n=3`); a single post's retention note may rest on 1, and must
   name the line or scene and the seconds. Prefer the biggest, best-supported effects. No line beats no evidence.
-- **Specific:** "Open on the moving picture before saying the question: the 3 teaching posts that did kept 81 % at 3 s
-  against 64 %" works; "make better hooks" doesn't. Name the shape, line type or scene kind it applies to.
+- **Specific:** "Open on the moving picture before saying the question: the 3 teaching posts that did kept more viewers
+  at 3 s" works; "make better hooks" doesn't. Name the shape, line type or scene kind it applies to.
+- **No YouTube figures** (percentages, multiples, points, views, likes): these files are public, and YouTube wants our
+  combined numbers seen only by the channel's owner. Say which way it went and over how many posts. The figures go in the
+  report.
 - **The rules win.** Never write a line that pushes towards clickbait, a claim the post doesn't show, anything less
   accurate, anything about a real person, or anything the bot's FORMAT.md / KIT.md forbids, whatever the numbers say.
   Report the clash instead. Never touch topics, voices, the music, posting times or the kit's look: those aren't the
@@ -137,12 +144,13 @@ Write `~/ib/log/$D.md` (only if stage 3 read numbers; its count is what moves th
 ```
 # <D> — run <n>, phase <name>
 Data: <posts>, <matched> matched, <windows> windows read (<new> new this week). Unmatched: <keys or none>.
-Weights: <each change from steer, or "none (phase settle)">.
+Weights: <each change from steer with its number of posts, or "none (phase settle)">.
 Feedback: + <added line, short> … / − <dropped line, short, why> … (per bot)
 Waiting on: <anything blocked, e.g. timelines not recorded yet>.
 ```
 
-Conclusions only: no retention curves or per-post tables (this repository is public).
+Conclusions only, and no YouTube figures: no percentages, medians, views, curves or per-post tables (this repository is
+public). The summary below may have them: it goes to the database.
 
 Then the row the Sunday growth report reads. Write `~/improve-run/summary.txt`: three to six plain sentences for Armaan
 (run and phase, posts read, what changed and the one finding that matters most, anything waiting on him), 1500
@@ -171,6 +179,6 @@ Check each repository's printed file list is exactly the files above before trus
 ## Report
 
 End with a short report for Armaan: run and phase; how many posts were read and matched; the best and worst post per bot
-with their score and % viewed; every weight change and every feedback line added or dropped, each with its one-line
+with their % viewed and views; every weight change and every feedback line added or dropped, each with its one-line
 reason; the line-level retention notes for this week's posts; anything waiting on him (SQL not applied, unmatched
 posts, failed calls, a rule that overrode a number).

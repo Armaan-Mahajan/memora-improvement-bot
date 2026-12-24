@@ -86,7 +86,7 @@ def test_analyze_steer_and_phase_ramp(world):
     run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--work", W)
     A = json.load(open(f"{W}/analysis.json"))
     pats = A["bots"]["outreach"]["patterns"]["shape"]
-    assert pats["puzzle"]["median_score"] > 1.5 and abs(pats["build-up"]["median_score"] - 1) < 0.05   # median post: a build-up one
+    assert pats["puzzle"] == {"n": 3, "median_view_pct": 90.0} and pats["build-up"] == {"n": 3, "median_view_pct": 60.0}
     late = [p for p in A["bots"]["outreach"]["per_post"] if p["key"].endswith("2026-12-22:1")][0]["retention"]["lines"]
     assert [l["n"] for l in late if l["flag"]] == [3]                 # the drop sits in line 3 ("Boring line.")
 
@@ -112,20 +112,40 @@ def test_analyze_steer_and_phase_ramp(world):
 def test_feedback_rules(world):
     R, W = world
     fb = os.path.join(R["teaching"], "feedback.md")
-    good = "- Open on the moving picture, not the question: 3 posts that did had 1.4x the median % viewed. [n=3; 2027-01-17]"
-    single = "- Line 3 of brachistochrone lost 12 pts in 2 s: cut setup lines under 3 s. [n=1; 2027-01-17]"
+    good = "- Open on the moving picture, not the question: the 3 posts that did were watched further through. [n=3; 2027-01-17]"
+    single = "- Line 3 of brachistochrone (4 to 6 s) lost viewers fastest: cut setup lines under 3 s. [n=1; 2027-01-17]"
     open(fb, "w").write("\n".join([HEAD, good, single]) + "\n")
     run("check", "--date", "2027-01-17", "--repos", repos(R))
 
     vague = "- Make better hooks. [n=5; 2027-01-17]"
-    thin = "- Physics does better than maths by 1.2x. [n=2; 2027-01-17]"
-    untagged = "- Shorter hooks: 1.3x the median score over 4 posts."
+    thin = "- Physics does better than maths in 2 posts. [n=2; 2027-01-17]"
+    untagged = "- Shorter hooks: watched further through in 4 posts."
     open(fb, "w").write("\n".join([HEAD, good, single, vague, thin, untagged]) + "\n")
     out = run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False).stdout
     assert "allows 2" in out and "no number behind it" in out and "fewer than 3 posts" in out and "no evidence tag" in out
 
     open(fb, "w").write("\n".join([HEAD] + [good] * 20) + "\n")
     assert "21 lines" in run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False).stdout
+
+
+@pytest.mark.parametrize("figure", ["had 1.4x the median % viewed", "were watched 63 % of the way", "kept 81% at 3 s", "lost 12 pts",
+                                    "had 1.4× the others", "got 1,107 views", "got 26 likes"])
+def test_no_youtube_figures_in_the_public_files(world, figure):
+    """The repositories are public, and YouTube wants combined channel numbers seen by the channel's owner only (Developer
+    Policies III.E): the line says which way it went and over how many posts, the figures go in the report."""
+    R, W = world
+    open(os.path.join(R["teaching"], "feedback.md"), "w").write(f"{HEAD}\n- Open on the picture: the 3 posts that did {figure}. [n=3; 2027-01-17]\n")
+    r = run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False)
+    assert r.returncode == 1 and "YouTube figure" in r.stdout
+
+
+def test_a_steering_change_keeps_its_figures_apart(world):
+    """the log (public) takes the change and the number of posts; the percentages are there for the report"""
+    R, W = world
+    analyze(R, W)
+    for d in ("2027-01-17", "2027-01-24"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
+    out = json.loads(run("steer", "--date", "2027-01-31", "--work", W, "--repos", repos(R)).stdout)
+    assert out["bots"]["outreach"]["changes"][-1] == {"change": "shape puzzle: 1 → 1.1", "posts": 3, "median_view_pct": 90.0, "bot_median_view_pct": 60.0}
 
 
 def test_stored_match_survives_a_rename(world):
@@ -152,7 +172,7 @@ def test_instagram_is_off_until_built(world):
 def test_run_sql_reports_changes(world):
     R, W = world
     fb = os.path.join(R["teaching"], "feedback.md")
-    line = "- Line 3 lost 12 pts in 2 s: cut setup lines under 3 s. [n=1; 2027-01-17]"
+    line = "- Line 3 (4 to 6 s) lost viewers fastest: cut setup lines under 3 s. [n=1; 2027-01-17]"
     open(fb, "w").write(HEAD + "\n" + line + "\n")
     open(f"{W}/summary.txt", "w").write("Run 1 (settle): 16 posts read; one note for teaching — line 3’s setup.")
     sql = run("run-sql", "--date", "2027-01-17", "--work", W, "--repos", repos(R), "--summary", f"{W}/summary.txt").stdout
@@ -172,6 +192,63 @@ def test_unprocessed_window_is_not_stored(world):
 
 
 def outreach(posts): return [p for p in posts if p["bot"] == "outreach"]
+
+
+def analyze(R, W, date="2027-01-17"):
+    run("todo", "--date", date, "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
+    run("analyze", "--date", date, "--posts", f"{W}/posts.json", "--work", W)
+    return json.load(open(f"{W}/analysis.json")), open(f"{W}/analysis.md", encoding="utf-8").read()
+
+
+def video_stats(W, change):
+    """rewrite stats-1.json, change(video id, totals) for every video"""
+    st = json.load(open(f"{W}/stats-1.json"))
+    for v in st[0]["youtube_video_stats"]["videos"]: change(v["video"], v["totals"])
+    json.dump(st, open(f"{W}/stats-1.json", "w"))
+
+
+def test_likes_shares_and_views_never_move_the_ranking(world):
+    """YouTube's API rules bar a score of our own made from its numbers (Developer Policies III.E): posts are ranked by its
+    percentage viewed as given, and the rest is only listed."""
+    R, W = world
+    A, md = analyze(R, W)
+    ranked = lambda md: [l.split(" | ")[0] for l in md.splitlines() if l.startswith(("| outreach:", "| teaching:"))]
+    video_stats(W, lambda v, t: t.update(likes=500, shares=300, comments=90, subscribersGained=40, views=9000) if t["averageViewPercentage"] == 60.0 else None)
+    B, md2 = analyze(R, W)
+    for bot in ("outreach", "teaching"):
+        assert A["bots"][bot]["patterns"] == B["bots"][bot]["patterns"] and A["bots"][bot]["median_view_pct"] == B["bots"][bot]["median_view_pct"]
+    assert ranked(md) == ranked(md2) and len(ranked(md)) == 16
+    assert "| 60.0 | 9000 | 500 | 90 | 300 | 40 |" in md2             # as YouTube gives them, next to the percentage
+    assert "score" not in md2 and "score" not in json.dumps(B)
+
+
+def test_longer_posts_are_listed_but_not_compared(world):
+    """People watch a smaller share of a longer video whatever its shape, so a long post must not count against its shape."""
+    R, W = world
+    posts = json.load(open(f"{W}/posts.json"))
+    long_ = {f"ovid{i:07d}x" for i in (0, 1)}                              # two of the three puzzle reels
+    for i, p in enumerate(outreach(posts)[:2]): p["seconds"] = 78.5
+    json.dump(posts, open(f"{W}/posts.json", "w"))
+    video_stats(W, lambda v, t: t.update(averageViewPercentage=22.0) if v in long_ else None)
+    A, md = analyze(R, W)
+    b = A["bots"]["outreach"]
+    assert b["posts"] == 8 and b["compared"] == 6 and b["median_view_pct"] == 60.0
+    assert b["patterns"]["shape"]["puzzle"] == {"n": 1, "median_view_pct": 90.0}
+    listed = md.split("## outreach")[1].split("Longer posts")[1]
+    assert "| outreach:2026-12-15:1 |" in listed and "| 22.0 |" in listed
+    assert [p["compared"] for p in b["per_post"]] == [False, False] + [True] * 6
+
+
+def test_a_post_with_no_length_on_record_uses_the_videos(world):
+    R, W = world
+    posts = json.load(open(f"{W}/posts.json"))
+    for p in posts: p["seconds"] = None; p["timeline"] = None
+    json.dump(posts, open(f"{W}/posts.json", "w"))
+    st = json.load(open(f"{W}/stats-1.json"))
+    st[0]["youtube_video_stats"]["videos"][0]["duration"] = "PT1M18S"         # teaching, 2026-12-15
+    json.dump(st, open(f"{W}/stats-1.json", "w"))
+    A, _ = analyze(R, W)
+    assert A["bots"]["teaching"]["compared"] == 7 and A["bots"]["outreach"]["compared"] == 8
 
 
 def test_course_reels_are_stored_as_agent_but_steered_as_course(world):
@@ -200,7 +277,7 @@ def test_reels_in_the_old_format_do_not_steer(world):
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
     run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--work", W)
     A = json.load(open(f"{W}/analysis.json"))["bots"]["outreach"]
-    assert A["scored"] == 8 and A["patterns"]["type"]["course"]["n"] == 5                       # still in the bot's median
+    assert A["compared"] == 8 and A["patterns"]["type"]["course"]["n"] == 5                     # still in the bot's median
     assert "puzzle" not in A["patterns"]["shape"]
 
 
