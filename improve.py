@@ -17,7 +17,7 @@ connector (execute_sql on dtyiuknezuzqohdxicbg) and saves each result as JSON fo
   improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W [--repos OUT,TEACH,IMPROVE]
                                             the posts by YouTube's own % viewed, each bot's median, patterns between
                                             groups of posts, line-by-line retention notes: W/analysis.json and .md.
-                                            With --repos, also how the topics from the weekly search (research.py) did
+                                            With --repos, also how the topics from popular videos (research.py) did
   improve.py steer    --date D --work W --repos OUT,TEACH,IMPROVE [--write]
                                             the assignment weights the evidence supports, within this run's phase
                                             limits; --write puts them in both bots' steering.json
@@ -302,7 +302,7 @@ LISTED = (("view_pct", "avg_view_pct"), ("views", "views"), ("likes", "likes"), 
 
 
 def picked_topics(R):
-    """{bot: {topic: the day Armaan picked it from the weekly search}}, from the marks research.py leaves in topics.json"""
+    """{bot: {topic: the day it was added from the weekly look at popular videos}}, from the marks research.py leaves in topics.json"""
     out = {}
     for bot, rp in CFG["repos"].items():
         p = os.path.join(R[bot], rp["topics"])
@@ -330,7 +330,7 @@ def post_table(xs):
     for x in sorted(xs, key=lambda x: -x["r7"]["avg_view_pct"]):
         md.append(f"| {x['key']} | {(x['hook'] or '')[:50]} | {x['r7']['avg_view_pct']} | "
                   + " | ".join(str(n(x["r7"].get(k))) for _, k in LISTED[1:]) + " | "
-                  + ", ".join(f"{k}={v}" for k, v in x["features"].items()) + (", topic from the weekly search" if x["research"] else "") + " |")
+                  + ", ".join(f"{k}={v}" for k, v in x["features"].items()) + (", topic from popular videos" if x["research"] else "") + " |")
     return md + [""]
 
 
@@ -386,7 +386,7 @@ def cmd_analyze(a):
                    "whatever its shape.", ""] + post_table(longer)
         if searched:
             show = lambda n, p, v: f"{n} Short(s)" + ("" if p is None else f", median % viewed {round(p, 1)}, median views {round(v)}")
-            md += [f"Topics from the weekly search: {show(searched['posts'], searched['median_view_pct'], searched['median_views'])}. The others since "
+            md += [f"Topics from popular videos: {show(searched['posts'], searched['median_view_pct'], searched['median_views'])}. The others since "
                    f"{searched['since']}: {show(searched['others'], searched['others_median_view_pct'], searched['others_median_views'])}.", ""]
         if patterns:
             md += [f"Patterns (each group's median % viewed; only groups of ≥ {CFG['min_posts']} posts count):", ""]

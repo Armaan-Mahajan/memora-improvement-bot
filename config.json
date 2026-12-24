@@ -89,28 +89,29 @@
   }
  },
  "research": {
-  "searches": {
-   "teaching": [
-    "physics animation explained",
-    "visual math proof",
-    "physics simulation explained",
-    "math explained visually"
-   ],
-   "outreach": [
-    "algebra explained",
-    "physics concepts explained",
-    "geometry explained",
-    "chemistry explained"
-   ]
-  },
-  "filters": "Type: Shorts, Upload date: last 3 months, Subscribers: under 100,000",
-  "took_off": "5x or more",
+  "searches": [
+   "math explained",
+   "math visualized",
+   "math paradox",
+   "math illusion",
+   "math trick explained",
+   "geometry visual proof",
+   "physics explained",
+   "physics visualized",
+   "physics simulation",
+   "light physics explained",
+   "science explained",
+   "atoms explained",
+   "why does water",
+   "why does ice",
+   "why does metal"
+  ],
+  "days": 30,
+  "per_search": 15,
+  "per_call": 5,
+  "min_views": 100000,
   "at_most": 5,
-  "min_shorts": 15,
-  "min_channels": 3,
-  "times_as_common": 2,
-  "reused_after_days": 90,
-  "enough_posts": 8
+  "reused_after_days": 90
  },
  "platforms": {
   "youtube": {

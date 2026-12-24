@@ -1,5 +1,5 @@
-"""The weekly topic search (research.py) on made-up search results: python3 -m pytest -q tests/  (no network, no Supabase)."""
-import datetime as dt, json, os, re, shutil, subprocess, sys
+"""The weekly look at popular videos (research.py), on made-up ones: python3 -m pytest -q tests/  (no network, no Supabase)."""
+import json, os, re, shutil, subprocess, sys
 
 import pytest
 
@@ -26,13 +26,22 @@ OUTREACH = {"_meta": {"description": "x"}, "topics": [
     {"subject": "Physics", "topic": "Why a dropped feather floats down", "slug": "feather-fall", "archetype": "micro-lesson", "level": "younger", "safe_for": "all", "notes": "Drag.", "reel": True, "teaching": ["terminal-velocity"]},
     {"subject": "History", "topic": "Causes and triggers", "slug": "causes-vs-triggers", "archetype": "micro-lesson", "level": "upper", "safe_for": "all", "notes": "n"}]}
 
-# (theme, how many took off, on how many channels, how many of the others)
-FOUND = {"teaching": [("infinity", 6, 5, 2), ("geometry", 4, 2, 1), ("primes", 5, 4, 8), ("other", 5, 5, 19)],
-         "outreach": [("acids", 4, 4, 1), ("falling", 3, 3, 0), ("other", 9, 9, 19)]}
 NEW_T = {"slug": "decimals-outnumber-integers", "subject": "Math", "tier": "hook", "level": "upper", "visual": "2d", "formats": ["reel"],
          "topic": "You can't write down every decimal", "claim": "change the nth digit of the nth decimal: the result is missing from the list"}
 NEW_O = {"slug": "lemon-battery", "subject": "Chemistry", "topic": "Why a lemon can power a clock", "level": "younger",
          "notes": "Zinc gives up electrons more readily than copper; the acid carries the charge between them, not the energy."}
+
+# videos as public.youtube_popular() returns them: id, views, length, channel, title, start of the description
+LIST = ["dQw4w9WgXc1", 4249112, "PT1M38S", "Endless Math", "Every List of Numbers [Misses] One 🤯 #shorts", "Write down every decimal"]
+SIZES = ["-Qw4w9WgXc_", 889000, "PT34S", "Numbers Daily", "Two Infinities, One Winner", ""]
+LEMON = ["aQw4w9WgXc3", 1200000, "PT40S", "Acid Lab", "This Lemon Runs a Clock", "zinc and copper"]
+SMALL = ["bQw4w9WgXc4", 4200, "PT20S", "Tiny Channel", "A Small One", ""]
+
+GOOD = [{"bot": "teaching", "like": [LIST, SIZES], "theirs": "the diagonal down a list of decimals, read out digit by digit", "topic": NEW_T, "not_the_same_as": []},
+        {"bot": "outreach", "like": [LEMON], "theirs": "a real lemon with two nails in it, filmed on a kitchen table", "topic": NEW_O},
+        {"bot": "teaching", "like": [SIZES], "theirs": "two growing piles of numbers, one of them winning", "topic": "bigger-infinity"}]
+UNUSED = [{"topic": "bigger-infinity", "bot": None, "used_as": None, "last_used": None, "posted": False}]
+NEVER = {"bot": None, "used_as": None, "last_used": None, "posted": False}
 
 
 def research(*args, ok=True):
@@ -41,49 +50,29 @@ def research(*args, ok=True):
     return r
 
 
-def listed(theme, n, channels, kind): return [[f"{theme} {kind} {i} “wow”…", f"{theme} channel {i % channels}", theme] for i in range(n)]
-TAGGED = "infinity hit 5 #math #shorts"                                   # one title with hashtags, as most Shorts have
-
-
-def found(bot):
-    return {"search": {"teaching": "math explained visually", "outreach": "chemistry explained"}[bot],
-            "took_off": [[TAGGED if x[0].startswith("infinity hit 5") else x[0], *x[1:]] for t, n, c, _ in FOUND[bot] for x in listed(t, n, c, "hit")],
-            "others": [x for t, _, _, n in FOUND[bot] for x in listed(t, n, 40, "plain")]}
-
-
-def page(shorts):          # as copied off a page: straight quotes, other spacing and capitals, numbers in between
-    return "Filters\nShorts\n" + "\n".join(f"0:34\n{t.upper().replace('“', chr(34)).replace('”', chr(34))}\n  {c}\n12K views  •  3 weeks ago" for t, c, _ in shorts)
-
-
-GOOD = [{"bot": "teaching", "theme": "infinity", "like": ["infinity hit 0 “wow”…", "infinity hit 1 “wow”…"], "topic": NEW_T, "not_the_same_as": []},
-        {"bot": "outreach", "theme": "acids", "like": ["acids hit 2 “wow”…"], "topic": NEW_O},
-        {"bot": "teaching", "theme": "infinity", "like": ["infinity hit 3 “wow”…"], "topic": "bigger-infinity"}]
-UNUSED = [{"topic": "bigger-infinity", "bot": None, "used_as": None, "last_used": None, "posted": False}]
-
-
 class Week:
-    """a finished weekly run with both searches pasted, compared and turned into three suggestions"""
+    """a finished weekly run that has looked at the popular videos and written down three suggestions"""
     def __init__(self, R, W): self.R, self.W, self.dir = R, W, os.path.join(W, "research")
 
     def set_up(self):
         R = self.R; os.makedirs(self.dir)
         open(os.path.join(R["teaching"], "topics.json"), "w", encoding="utf-8").write(TEACHING)
         open(os.path.join(R["outreach"], "topics.json"), "w", encoding="utf-8").write(json.dumps(OUTREACH, indent=2, ensure_ascii=False) + "\n")
-        open(os.path.join(R["improve"], "log", f"{D}.md"), "w").write(f"# {D} — run 2, phase settle\nWaiting on: nothing.\n")
+        self.run_on(D)
         for r in R.values(): git(r, "add", "-A"); git(r, *COMMIT, "-m", "topics")
-        for bot in FOUND: self.paste(bot, found(bot))
-        self.suggest(GOOD); self.used(UNUSED)
+        self.ideas(GOOD); self.used(UNUSED)
 
-    def write(self, name, x): open(os.path.join(self.dir, name), "w", encoding="utf-8").write(x if isinstance(x, str) else json.dumps(x, ensure_ascii=False))
-    def paste(self, bot, f): self.write(f"{bot}-took-off.txt", page(f["took_off"])); self.write(f"{bot}-all.txt", page(f["others"] + f["took_off"][:3])); self.write(f"{bot}.json", f)
-    def suggest(self, s): self.write("suggestions.json", s)
+    def run_on(self, date): open(os.path.join(self.R["improve"], "log", f"{date}.md"), "w").write(f"# {date} — run 2, phase settle\nWaiting on: nothing.\n")
+    def write(self, name, x): open(os.path.join(self.dir, name), "w", encoding="utf-8").write(json.dumps(x, ensure_ascii=False))
+    def ideas(self, s): self.write("suggestions.json", s)
     def used(self, rows): self.write("used.json", rows)
-    def check(self, ok=True): return research("check", "--date", D, "--repos", repos(self.R), "--work", self.W, ok=ok)
-    def add(self, pick, ok=True, today="2026-12-28"): return research("add", "--date", D, "--repos", repos(self.R), "--work", self.W, "--pick", pick, "--today", today, ok=ok)
-    def ask(self, date=D): return research("ask", "--date", date, "--repos", repos(self.R), "--work", self.W).stdout
+    def look(self, date=D): return research("look", "--date", date, "--repos", repos(self.R)).stdout
+    def suggest(self, ok=True, date=D): return research("suggest", "--date", date, "--repos", repos(self.R), "--work", self.W, ok=ok)
+    def add(self, pick, ok=True, today="2026-12-28", date=D): return research("add", "--date", date, "--repos", repos(self.R), "--pick", pick, "--today", today, ok=ok)
     def topics(self, bot): return json.load(open(os.path.join(self.R[bot], "topics.json"), encoding="utf-8"))["topics"]
     def text(self, bot): return open(os.path.join(self.R[bot], "topics.json"), encoding="utf-8").read()
     def log(self, date=D): return open(os.path.join(self.R["improve"], "log", f"{date}.md"), encoding="utf-8").read()
+    def commit(self): git(self.R["improve"], "add", "-A"); git(self.R["improve"], *COMMIT, "-m", "log")
     def changed(self): return {k: subprocess.run(["git", "-C", r, "status", "--short"], capture_output=True, text=True).stdout.split() for k, r in self.R.items()}
 
 
@@ -96,69 +85,90 @@ def week_once(world_once, tmp_path_factory):
 def week(week_once, tmp_path): shutil.copytree(week_once, tmp_path / "w"); return Week(*places(tmp_path / "w"))
 
 
+@pytest.fixture
+def sent(week):
+    """the same week, with the list in its log and in the report"""
+    week.suggest(); week.commit(); return week
+
+
 def nothing_changed(week): return week.changed() == {"outreach": [], "teaching": [], "improve": []}
 
 
-# ── asking ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-def searches(text): return re.findall(r"\*\*([a-z ]+)\*\*", text)
+# ── looking ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_it_asks_youtube_for_every_search_in_a_few_calls(week):
+    """five searches a call: all 15 at once came back as 50 KB, and the bot was shown the first 2 KB (2026-12-24)"""
+    C = json.load(open(os.path.join(ROOT, "config.json")))["research"]
+    calls = [re.fullmatch(r"select public\.youtube_popular\(array\[(.+)\], (\d+), (\d+)\);", l) for l in week.look().splitlines()]
+    asked = [re.findall(r"'([^']+)'", m[1]) for m in calls]
+    assert sum(asked, []) == C["searches"] and all(1 <= len(a) <= 5 for a in asked)
+    assert all([int(m[2]), int(m[3])] == [C["days"], C["per_search"]] for m in calls)
+    assert len(set(C["searches"])) == len(C["searches"]) and all(re.fullmatch(r"[a-z0-9]+( [a-z0-9]+)*", q) and len(q) <= 60 for q in C["searches"])      # what the function takes
 
 
-def test_the_report_ends_with_one_search_per_bot(week):
-    text = week.ask()
-    assert len(searches(text)) == 2 and all(w in text for w in ("Insights", "Research", "Shorts", "last 3 months", "100,000", "5x"))
-    assert "learning bot" in text and "outreach bot" in text and "skip" in text
+def test_armaan_can_switch_it_off_and_on(week):
+    research("stop", "--date", D, "--repos", repos(week.R), "--why", "Armaan has enough topics.")
+    off = week.look("2027-01-03")
+    assert "select" not in off and "Armaan has enough topics" in off and D in off
+    week.run_on("2027-01-03"); assert "off" in week.suggest(ok=False, date="2027-01-03").stdout
+    research("start", "--date", "2027-01-03", "--repos", repos(week.R))
+    assert week.look("2027-01-10").startswith("select"); week.suggest(date="2027-01-03")
 
 
-def test_it_starts_with_the_two_main_searches(week):
-    assert searches(week.ask("2026-12-27")) == ["math explained visually", "chemistry explained"]
+# ── the list ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_list_names_each_topic_and_the_videos_it_comes_from(week):
+    out = week.suggest().stdout
+    assert "1. **You can't write down every decimal** (learning bot, Math, new)" in out
+    assert "[Every List of Numbers \\[Misses\\] One 🤯 #shorts](https://www.youtube.com/watch?v=dQw4w9WgXc1) by Endless Math, 4.2M views" in out      # their words, as they are
+    assert "[Two Infinities, One Winner](https://www.youtube.com/watch?v=-Qw4w9WgXc_) by Numbers Daily, 889K views" in out
+    assert "2. **Why a lemon can power a clock** (outreach bot, Chemistry, new)" in out and "1.2M views" in out
+    assert "3. **Some infinities are bigger than others** (learning bot, Math, already on its list)" in out
+    assert "YouTube" in out.split("1. **")[0]
+    assert week.changed() == {"outreach": [], "teaching": [], "improve": ["M", f"log/{D}.md"]}
 
 
-def test_a_new_search_every_week_the_same_one_until_the_next_run(week):
-    days = [(dt.date(2026, 12, 27) + dt.timedelta(days=i)).isoformat() for i in range(35)]
-    asked = [tuple(searches(week.ask(d))) for d in days]
-    assert all(len(set(asked[i:i + 7])) == 1 for i in range(0, 35, 7))                   # Sunday to Saturday
-    assert len(set(asked[:28])) == 4 and asked[28] == asked[0]                           # four weeks, then round again
+def test_the_log_keeps_the_list_without_anything_from_youtube(week):
+    """the repository is public, and titles, names and figures from YouTube's API may not be kept"""
+    week.suggest()
+    log = week.log(); assert log.startswith(f"# {D} — run 2, phase settle\nWaiting on: nothing.\n")
+    new = log.split("Waiting on: nothing.\n")[1]
+    assert "decimals-outnumber-integers" in new and "lemon-battery" in new and '"bigger-infinity"' in new and GOOD[1]["theirs"] in new
+    for v in (LIST, SIZES, LEMON):
+        for x in (v[0], str(v[1]), v[3], v[4]): assert x not in new
+    assert not re.search(r"\d[KM]\b|views\b", new.split("\n", 1)[1])
 
 
-# ── the evidence ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_a_good_list_is_ready_to_send(week):
-    out = week.check().stdout
-    assert "1. You can't write down every decimal (learning bot, Math, new)" in out
-    assert "6 of the 20 Shorts that took off, on 5 channels, and 2 of the 30 others" in out
-    assert "2. Why a lemon can power a clock (outreach bot, Chemistry, new)" in out and "acids channel 2" in out
-    assert "3. Some infinities are bigger than others (learning bot, Math, already on the list" in out
-    assert nothing_changed(week)
+def test_a_corrected_list_replaces_the_first_one(week):
+    week.suggest(); week.ideas(GOOD[1:]); out = week.suggest().stdout
+    assert week.log().count("Topic research:") == 1 and "decimals-outnumber" not in week.log() and "1. **Why a lemon" in out
+    week.add("1"); week.ideas(GOOD[:1]); week.suggest()                                  # Armaan asked for more after picking: a new list, below
+    assert week.log().count("Topic research:") == 2 and "Topics added: lemon-battery" in week.log()
+    week.add("1"); assert week.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers"
 
 
-def test_one_search_is_enough(week):
-    for f in ("outreach.json", "outreach-took-off.txt", "outreach-all.txt"): os.remove(os.path.join(week.dir, f))
-    week.suggest([GOOD[0]]); week.check()
-    week.suggest(GOOD); assert "no search pasted for the outreach bot" in week.check(ok=False).stdout
+def test_nothing_worth_suggesting(week):
+    week.ideas([]); assert "nothing" in week.suggest().stdout.lower()
+    assert "Topic research: nothing" in week.log() and week.add("1", ok=False).returncode != 0
 
 
-@pytest.mark.parametrize("theme, why", [("geometry", "on 2 channels"), ("primes", "about as common among the others"), ("other", "not a subject"), ("knots", "no Short")])
-def test_a_subject_has_to_stand_out(week, theme, why):
-    week.suggest([GOOD[0] | {"theme": theme, "like": [f"{theme} hit 0 “wow”…"]}])
-    r = week.check(ok=False); assert r.returncode == 1 and why in r.stdout
-
-
-@pytest.mark.parametrize("change, why", [
-    (lambda f: f["took_off"].append(["A Short nobody pasted", "infinity channel 0", "infinity"]), "not in the pasted text"),
-    (lambda f: f["took_off"][0].__setitem__(1, "Made Up Channel"), "not in the pasted text"),
-    (lambda f: f["took_off"].append(f["took_off"][0]), "twice"),
-    (lambda f: f["others"].append(f["took_off"][0]), "twice"),
-    (lambda f: f["took_off"][0].pop(), "title, channel and subject"),
-    (lambda f: f.update(others=f["others"][:14]), "at least 15"),
-    (lambda f: f.update(took_off=f["took_off"][:14]), "at least 15"),
-])
-def test_the_lists_must_match_what_was_pasted(week, change, why):
-    f = found("teaching"); pasted = found("teaching"); change(f); week.paste("teaching", pasted); week.write("teaching.json", f)
-    r = week.check(ok=False); assert r.returncode == 1 and why in r.stdout
+def test_it_needs_the_runs_log(week):
+    os.remove(os.path.join(week.R["improve"], "log", f"{D}.md"))                         # a run without numbers writes none, and only a run may
+    assert "log" in week.suggest(ok=False).stdout and not os.path.exists(os.path.join(week.R["improve"], "log", f"{D}.md"))
 
 
 @pytest.mark.parametrize("change, why", [
     ({"like": []}, "one to three"),
-    ({"like": ["infinity plain 0 “wow”…"]}, "isn't one of the infinity Shorts that took off"),
+    ({"like": [LIST, SIZES, LEMON, SMALL]}, "one to three"),
+    ({"like": [["not an id", *LIST[1:]]]}, "as youtube_popular returned it"),
+    ({"like": [LIST[:3]]}, "as youtube_popular returned it"),
+    ({"like": [[LIST[0], "4.2M", *LIST[2:]]]}, "as youtube_popular returned it"),
+    ({"like": [SMALL]}, "100,000 views"),
+    ({"theirs": ""}, "theirs"),
+    ({"theirs": "Endless Math goes down the list of decimals"}, "names the channel"),
+    ({"theirs": "two infinities, one winner: two growing piles"}, "their title"),
+    ({"theirs": "the diagonal down a list of decimals, with 4.2M views"}, "figure"),
+    ({"topic": NEW_T | {"topic": "Two infinities, one winner"}}, "their title"),
+    ({"like": [[*LIST[:4], "Endless Decimals!"]], "topic": NEW_T | {"topic": "Endless decimals"}}, "their title"),
+    ({"topic": NEW_T | {"claim": "as in the Numbers Daily video, no list holds every decimal"}}, "names the channel"),
     ({"topic": NEW_T | {"visual": "hologram"}}, "visual"),
     ({"topic": NEW_T | {"subject": "Chemistry"}}, "subject"),
     ({"topic": NEW_T | {"formats": ["carousel"]}}, "formats"),
@@ -169,33 +179,51 @@ def test_the_lists_must_match_what_was_pasted(week, change, why):
     ({"topic": NEW_T | {"topic": "Why some infinities are bigger"}}, "bigger-infinity"),
     ({"topic": "no-such-topic"}, "not in the learning bot's list"),
     ({"topic": "endless-2"}, "part of a series"),
-    ({"bot": "outreach", "theme": "acids", "like": ["acids hit 0 “wow”…"], "topic": "causes-vs-triggers"}, "not a reel topic"),
-    ({"bot": "outreach", "theme": "acids", "like": ["acids hit 0 “wow”…"], "topic": NEW_O | {"notes": "Zinc."}}, "notes"),
+    ({"bot": "outreach", "topic": "causes-vs-triggers"}, "not a reel topic"),
+    ({"bot": "outreach", "topic": NEW_O | {"notes": "Zinc."}}, "notes"),
+    ({"bot": "nobody"}, "which bot"),
+    ({"topic": ["decimals"]}, "missing"),
+    ({"topic": None}, "missing"),
 ])
 def test_bad_suggestions_are_refused(week, change, why):
-    week.suggest([GOOD[0] | change]); r = week.check(ok=False); assert r.returncode == 1 and why in r.stdout
+    week.ideas([GOOD[0] | change]); r = week.suggest(ok=False)
+    assert r.returncode == 1 and why in r.stdout and "**" not in r.stdout and nothing_changed(week)
+
+
+def test_one_popular_video_is_enough(week):
+    week.ideas([GOOD[0] | {"like": [SMALL, LIST]}]); assert "4.2K views" in week.suggest().stdout
+
+
+def test_ordinary_words_are_not_taken_for_theirs(week):
+    """a channel called Math doesn't rule out Math topics, and 300K is a temperature"""
+    week.ideas([GOOD[0] | {"like": [[*LIST[:3], "Math", "Decimals"]], "theirs": "decimals written on a gas tank at 300K"}]); week.suggest()
+
+
+def test_the_suggestions_are_a_list(week):
+    week.ideas({"suggestions": GOOD, "date": D}); assert "a list" in week.suggest(ok=False).stdout and nothing_changed(week)
 
 
 def test_a_look_alike_that_was_compared_may_go_through(week):
     s = GOOD[0] | {"topic": NEW_T | {"topic": "Why some infinities are bigger"}}
-    week.suggest([s | {"not_the_same_as": ["bigger-infinity"]}]); week.check()
-    week.suggest([GOOD[0], GOOD[0] | {"topic": NEW_T | {"slug": "every-decimal-written-down"}}])          # two of the same in one week
-    assert "decimals-outnumber-integers" in week.check(ok=False).stdout
+    week.ideas([s | {"not_the_same_as": ["bigger-infinity"]}]); week.suggest()
+    week.ideas([GOOD[0], GOOD[0] | {"topic": NEW_T | {"slug": "every-decimal-written-down"}}])           # two of the same in one week
+    assert "decimals-outnumber-integers" in week.suggest(ok=False).stdout
+    week.ideas([GOOD[0], GOOD[0]]); assert "suggested twice" in week.suggest(ok=False).stdout
 
 
 def test_at_most_five_a_week(week):
     odd = ["Knots in a tablecloth", "Weighing the moon", "Folding a map", "Bridges of an old town", "A clock without hands", "Sharing seven pizzas"]
     S = [GOOD[0] | {"topic": NEW_T | {"slug": t.lower().replace(" ", "-"), "topic": t}} for t in odd]
-    week.suggest(S[:5]); week.check()
-    week.suggest(S); assert "5 at most" in week.check(ok=False).stdout
+    week.ideas(S[:5]); week.suggest()
+    week.ideas(S); assert "5 at most" in week.suggest(ok=False).stdout
 
 
 # ── what we've already made ──────────────────────────────────────────────────────────────────────────────────────────
 def test_an_old_topic_needs_its_history_first(week):
     os.remove(os.path.join(week.dir, "used.json"))
-    r = week.check(ok=False); assert r.returncode == 1 and "Send Armaan" not in r.stdout
+    r = week.suggest(ok=False); assert r.returncode == 1 and "**" not in r.stdout and nothing_changed(week)
     assert "select" in r.stdout and "'bigger-infinity'" in r.stdout and "used.json" in r.stdout and "decimals-outnumber" not in r.stdout.split("select")[1]
-    week.suggest(GOOD[:2]); week.check()                                                 # new topics need no lookup
+    week.ideas(GOOD[:2]); week.suggest()                                                 # new topics need no lookup
 
 
 @pytest.mark.parametrize("row, ok", [
@@ -205,134 +233,132 @@ def test_an_old_topic_needs_its_history_first(week):
     ({"used_as": "carousel", "last_used": "2026-08-01", "posted": True}, True),
     ({"used_as": "reel", "last_used": "2026-08-01", "posted": False}, True)])
 def test_no_repeats(week, row, ok):
-    week.used([{"topic": "bigger-infinity", "bot": "teaching"} | row]); assert week.check(ok=ok).returncode == (0 if ok else 1)
+    week.used([{"topic": "bigger-infinity", "bot": "teaching"} | row]); assert week.suggest(ok=ok).returncode == (0 if ok else 1)
 
 
 def test_the_same_topic_under_the_other_bots_name_counts(week):
     """feather-fall is the outreach name for terminal-velocity: an outreach reel is skipped once the learning bot has posted it"""
-    s = {"bot": "outreach", "theme": "falling", "like": ["falling hit 0 “wow”…"], "topic": "feather-fall"}
-    week.suggest([s]); week.used([{"topic": "feather-fall", "bot": None, "used_as": None, "last_used": None, "posted": False}])
-    assert "'terminal-velocity'" in week.check(ok=False).stdout                          # asks about both names
-    never = {"bot": None, "used_as": None, "last_used": None, "posted": False}
-    week.used([never | {"topic": "feather-fall"}, never | {"topic": "terminal-velocity"}]); week.check()
-    week.used([never | {"topic": "feather-fall"}, {"topic": "terminal-velocity", "bot": "teaching", "used_as": "reel", "last_used": "2026-12-05", "posted": True}])
-    assert week.check(ok=False).returncode == 1
+    week.ideas([GOOD[1] | {"topic": "feather-fall"}]); week.used([NEVER | {"topic": "feather-fall"}])
+    assert "'terminal-velocity'" in week.suggest(ok=False).stdout                        # asks about both names
+    week.used([NEVER | {"topic": "feather-fall"}, NEVER | {"topic": "terminal-velocity"}]); week.suggest()
+    week.used([NEVER | {"topic": "feather-fall"}, {"topic": "terminal-velocity", "bot": "teaching", "used_as": "reel", "last_used": "2026-12-05", "posted": True}])
+    assert week.suggest(ok=False).returncode == 1
+    week.ideas([GOOD[0] | {"topic": "terminal-velocity"}])                               # and the other way round
+    week.used([NEVER | {"topic": "terminal-velocity"}, {"topic": "feather-fall", "bot": "outreach", "used_as": "reel", "last_used": "2026-12-05", "posted": True}])
+    assert "feather-fall: posted" in week.suggest(ok=False).stdout
 
 
-# ── adding what Armaan names ─────────────────────────────────────────────────────────────────────────────────────────
-def test_only_the_named_topics_are_added(week):
-    before = {b: week.text(b) for b in ("teaching", "outreach")}
-    week.add("1,3")
-    assert week.changed() == {"outreach": [], "teaching": ["M", "topics.json"], "improve": ["M", f"log/{D}.md"]}
-    T = {t["slug"]: t for t in week.topics("teaching")}
+# ── adding ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_only_the_named_topics_are_added(sent):
+    before = {b: sent.text(b) for b in ("teaching", "outreach")}
+    sent.add("1,3")
+    assert sent.changed() == {"outreach": [], "teaching": ["M", "topics.json"], "improve": ["M", f"log/{D}.md"]}
+    T = {t["slug"]: t for t in sent.topics("teaching")}
     new, old = T["decimals-outnumber-integers"], T["bigger-infinity"]
     assert {k: new[k] for k in NEW_T} == NEW_T and new["research"] == old["research"] == "2026-12-28"
-    assert "infinity channel 0 'infinity hit 0" in new["seen"] and "infinity channel 1" in new["seen"] and "infinity channel 3" in old["seen"]
-    a, b = before["teaching"].splitlines(), week.text("teaching").splitlines()          # every other line is untouched
+    assert GOOD[0]["theirs"] in new["seen"] and GOOD[2]["theirs"] in old["seen"]
+    a, b = before["teaching"].splitlines(), sent.text("teaching").splitlines()           # every other line is untouched
     assert len(b) == len(a) + 1 and [l for l in a if l.rstrip(",") not in {x.rstrip(",") for x in b}] == [a[7]]
-    assert len(week.topics("teaching")) == 5 and week.text("outreach") == before["outreach"]
+    assert len(sent.topics("teaching")) == 5 and sent.text("outreach") == before["outreach"]
 
 
-def test_the_shorts_it_must_not_copy_are_named_once_and_plainly(week):
-    never = {"bot": None, "used_as": None, "last_used": None, "posted": False}
-    week.suggest([GOOD[0] | {"topic": "terminal-velocity", "like": [TAGGED]}])            # this one has a "seen" already
-    week.used([never | {"topic": "terminal-velocity"}, never | {"topic": "feather-fall"}]); week.add("1")
-    assert week.topics("teaching")[1]["seen"] == "Somebody 'Falling'; infinity channel 0 'infinity hit 5'"
+def test_a_pick_days_later_needs_nothing_but_the_log(sent):
+    shutil.rmtree(sent.W); sent.add("2")                                                 # the session's own files are long gone
+    assert sent.topics("outreach")[-1]["slug"] == "lemon-battery"
 
 
-def test_a_broken_suggestion_does_not_stop_a_good_one_halfway(week):
-    week.suggest([GOOD[0], GOOD[1] | {"bot": "nobody"}, GOOD[1] | {"topic": {}}])
-    assert "which bot" in week.check(ok=False).stdout
-    week.add("1")
-    assert week.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and "Picked by Armaan: decimals-outnumber" in week.log()
+def test_a_pick_still_works_after_switching_it_off(sent):
+    research("stop", "--date", D, "--repos", repos(sent.R), "--why", "enough for now"); sent.add("1")
+    assert sent.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and "off since" in sent.look("2027-01-03").replace("Switched ", "")
 
 
-def test_an_outreach_topic_gets_the_fields_its_reels_need(week):
-    week.add("2")
-    t = week.topics("outreach")[-1]
+def test_what_is_known_about_a_topic_stays(week):
+    week.ideas([GOOD[0] | {"topic": "terminal-velocity"}]); week.used([NEVER | {"topic": "terminal-velocity"}, NEVER | {"topic": "feather-fall"}])      # it has a "seen" already
+    week.suggest(); week.add("1")
+    assert week.topics("teaching")[1]["seen"].startswith("Somebody 'Falling'; ") and GOOD[0]["theirs"] in week.topics("teaching")[1]["seen"]
+
+
+def test_an_outreach_topic_gets_the_fields_its_reels_need(sent):
+    sent.add("2")
+    t = sent.topics("outreach")[-1]
     assert t == {"subject": "Chemistry", "topic": NEW_O["topic"], "slug": "lemon-battery", "archetype": "micro-lesson", "level": "younger",
                  "safe_for": "all", "notes": t["notes"], "reel": True, "reel_only": True, "research": "2026-12-28"}
-    assert t["notes"].startswith(NEW_O["notes"]) and "acids channel 2 'acids hit 2" in t["notes"]
-    assert week.text("outreach") == json.dumps(json.loads(week.text("outreach")), indent=2, ensure_ascii=False) + "\n"      # the file's own layout
-    assert week.changed()["teaching"] == []
+    assert t["notes"].startswith(NEW_O["notes"]) and GOOD[1]["theirs"] in t["notes"] and "different angle" in t["notes"]
+    assert sent.text("outreach") == json.dumps(json.loads(sent.text("outreach")), indent=2, ensure_ascii=False) + "\n"      # the file's own layout
+    assert sent.changed()["teaching"] == []
 
 
 def test_an_old_outreach_topic_moves_up(week):
-    never = {"bot": None, "used_as": None, "last_used": None, "posted": False}
-    week.suggest([{"bot": "outreach", "theme": "acids", "like": ["acids hit 0 “wow”…"], "topic": "salt-melts-ice"}]); week.used([never | {"topic": "salt-melts-ice"}])
-    week.add("1")
+    week.ideas([GOOD[1] | {"topic": "salt-melts-ice"}]); week.used([NEVER | {"topic": "salt-melts-ice"}])
+    week.suggest(); week.add("1")
     t = week.topics("outreach")[0]
-    assert t["research"] == "2026-12-28" and t["notes"].startswith("Salt water freezes lower.") and "acids channel 0" in t["notes"] and len(week.topics("outreach")) == 3
+    assert t["research"] == "2026-12-28" and t["notes"].startswith("Salt water freezes lower.") and GOOD[1]["theirs"] in t["notes"] and len(week.topics("outreach")) == 3
+    assert {k: v for k, v in t.items() if k not in ("research", "notes")} == {k: v for k, v in OUTREACH["topics"][0].items() if k != "notes"}
 
 
-def test_the_log_is_public(week):
-    """our own topics and counts only: no other channel's name, no title of theirs"""
-    week.add("1")
-    new = week.log().split("Waiting on: nothing.\n")[1]
-    assert '"math explained visually" (20 took off, 30 others)' in new and '"chemistry explained" (16 took off, 20 others)' in new
-    assert "decimals-outnumber-integers" in new and "Passed over: lemon-battery, bigger-infinity" in new
-    assert "channel " not in new and "hit" not in new and "wow" not in new
+def test_the_log_says_what_came_of_it(sent):
+    sent.add("1")
+    assert sent.log().endswith("Topics added: decimals-outnumber-integers (learning bot).\nPassed over: lemon-battery, bigger-infinity\n")
 
 
-def test_what_was_passed_over_is_not_suggested_again(week):
-    week.add("none"); assert week.changed()["teaching"] == week.changed()["outreach"] == []
-    week.check()                                                                         # the same week: a change of mind is fine
-    r = research("check", "--date", "2027-01-03", "--repos", repos(week.R), "--work", week.W, ok=False)
-    assert "passed over" in r.stdout and D in r.stdout
+def test_all_or_none(sent):
+    sent.add("none"); assert sent.changed()["teaching"] == sent.changed()["outreach"] == [] and "Topics added: none." in sent.log()
+    sent.add("all"); assert len(sent.topics("teaching")) == 5 and len(sent.topics("outreach")) == 4 and "Passed over" not in sent.log().split("Topics added: none.")[1].split("\n", 2)[2]
 
 
-def test_a_second_pick_later_in_the_week(week):
-    week.add("1"); week.add("2")
-    assert week.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and week.topics("outreach")[-1]["slug"] == "lemon-battery"
-    assert week.log().rstrip().endswith("Passed over: bigger-infinity")                  # and not the one picked on the first day
+def test_all_the_others(sent):
+    sent.add("1"); sent.add("all"); assert len(sent.topics("teaching")) == 5 and len(sent.topics("outreach")) == 4
+
+
+def test_what_was_passed_over_is_not_suggested_again(sent):
+    sent.add("3"); sent.commit(); sent.run_on("2027-01-03")
+    r = sent.suggest(ok=False, date="2027-01-03").stdout
+    assert "decimals-outnumber-integers was passed over" in r and D in r and "lemon-battery was passed over" in r
+    sent.ideas([GOOD[1] | {"topic": NEW_O | {"slug": "fruit-battery", "topic": "A lemon that can power a clock"}}])      # nor under another name
+    assert "lemon-battery" in sent.suggest(ok=False, date="2027-01-03").stdout
+    sent.ideas([GOOD[1] | {"topic": NEW_O | {"slug": "coin-battery", "topic": "Coins in vinegar make a voltage"}}]); sent.suggest(date="2027-01-03")
+
+
+def test_a_topic_added_after_all_is_not_passed_over(sent):
+    """not even if the other bot has one by the same name"""
+    p = os.path.join(sent.R["outreach"], "topics.json"); doc = json.load(open(p, encoding="utf-8"))
+    doc["topics"].append(OUTREACH["topics"][0] | {"slug": "bigger-infinity"}); json.dump(doc, open(p, "w"))
+    sent.add("1"); sent.add("3"); sent.run_on("2027-01-03"); sent.ideas([GOOD[1] | {"topic": "bigger-infinity"}])
+    assert "passed over" not in sent.suggest(date="2027-01-03").stdout
+
+
+def test_an_unanswered_list_may_come_back(sent):
+    sent.run_on("2027-01-03"); sent.suggest(date="2027-01-03")
+
+
+def test_a_second_pick_later_in_the_week(sent):
+    sent.add("1"); sent.add("2")
+    assert sent.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and sent.topics("outreach")[-1]["slug"] == "lemon-battery"
+    assert sent.log().rstrip().endswith("Passed over: bigger-infinity")                  # and not the one picked on the first day
 
 
 @pytest.mark.parametrize("pick", ["4", "0", "1,9", "one", ""])
-def test_a_number_that_is_not_on_the_list_adds_nothing(week, pick):
-    assert week.add(pick, ok=False).returncode != 0 and nothing_changed(week)
+def test_a_number_that_is_not_on_the_list_adds_nothing(sent, pick):
+    assert sent.add(pick, ok=False).returncode != 0 and nothing_changed(sent)
 
 
-def test_adding_twice_or_a_refused_topic_changes_nothing(week):
-    week.add("1,3"); before = week.text("teaching"), week.log()
-    for n in "13": assert "already" in week.add(n, ok=False).stdout and (week.text("teaching"), week.log()) == before      # a new one, an old one
-    week.suggest([GOOD[0] | {"theme": "geometry", "like": ["geometry hit 0 “wow”…"], "topic": NEW_T | {"slug": "round-tiles", "topic": "Tiles that roll"}}])
-    assert week.add("1", ok=False).returncode == 1 and (week.text("teaching"), week.log()) == before
+def test_adding_twice_changes_nothing(sent):
+    sent.add("1,3"); before = sent.text("teaching"), sent.log()
+    for n in "13": assert "already" in sent.add(n, ok=False).stdout and (sent.text("teaching"), sent.log()) == before      # a new one, an old one
 
 
-def test_it_needs_the_runs_log(week):
-    os.remove(os.path.join(week.R["improve"], "log", f"{D}.md"))                         # a run without numbers writes none, and only a run may
-    assert "log" in week.add("1", ok=False).stdout and week.changed()["teaching"] == []
+def test_a_list_that_changed_in_the_meantime(sent):
+    p = os.path.join(sent.R["teaching"], "topics.json"); s = open(p, encoding="utf-8").read()
+    open(p, "w", encoding="utf-8").write(s.replace('"slug": "bigger-infinity"', '"slug": "decimals-outnumber-integers"')); now = sent.text("teaching"), sent.log()
+    assert "already in the learning bot's list" in sent.add("1", ok=False).stdout and "not in the learning bot's list" in sent.add("3", ok=False).stdout
+    assert (sent.text("teaching"), sent.log()) == now
 
 
-# ── stopping ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_armaan_can_switch_it_off_and_a_paste_switches_it_on(week):
-    research("stop", "--date", D, "--repos", repos(week.R), "--why", "Studio has no Research page yet")
-    later = week.ask("2027-01-03")
-    assert not searches(later) and "Studio has no Research page yet" in later and "paste" in later.lower()
-    week.add("1"); assert len(searches(week.ask("2027-01-03"))) == 2
+def test_a_week_without_a_list(week):
+    assert "no list" in week.add("1", ok=False).stdout and nothing_changed(week)
 
 
-def results(week, posts, others, pct, others_pct, views=50, others_views=100):
-    r = {"posts": posts, "median_view_pct": pct, "median_views": views, "others": others, "others_median_view_pct": others_pct, "others_median_views": others_views, "since": "2026-12-28"}
-    json.dump({"date": D, "bots": {"teaching": {"research": r}, "outreach": {}}}, open(os.path.join(week.W, "analysis.json"), "w"))
-
-
-def test_it_stops_asking_for_a_bot_it_does_not_help(week):
-    results(week, 8, 12, 50.0, 60.0)
-    text = week.ask()
-    assert searches(text) == ["chemistry explained"] or len(searches(text)) == 1
-    assert "learning bot" in text and "stopped" in text and "8" in text and "12" in text
-
-
-@pytest.mark.parametrize("r", [dict(posts=7, others=12, pct=50.0, others_pct=60.0),                       # too few to say
-                               dict(posts=9, others=2, pct=50.0, others_pct=60.0),                        # too few to compare with
-                               dict(posts=9, others=12, pct=61.0, others_pct=60.0),                       # watched further
-                               dict(posts=9, others=12, pct=50.0, others_pct=60.0, views=300)])           # seen more
-def test_it_keeps_asking_while_it_may_help(week, r):
-    results(week, **r); assert len(searches(week.ask())) == 2
-
-
-# ── how the picked topics did ────────────────────────────────────────────────────────────────────────────────────────
+# ── how these topics did ─────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_analysis_sets_picked_topics_beside_the_rest(week):
     R, W = week.R, week.W
     posts = json.load(open(f"{W}/posts.json"))
@@ -347,10 +373,10 @@ def test_the_analysis_sets_picked_topics_beside_the_rest(week):
     A, md = json.load(open(f"{W}/analysis.json"))["bots"], open(f"{W}/analysis.md", encoding="utf-8").read()
     assert A["outreach"]["research"] == {"posts": 2, "median_view_pct": 70.0, "median_views": 500, "others": 3, "others_median_view_pct": 60.0,
                                          "others_median_views": 260, "since": "2026-12-18"}               # the others made since the first of them
-    assert A["teaching"]["research"] is None and md.count("Topics from the weekly search") == 1
+    assert A["teaching"]["research"] is None and md.count("Topics from popular videos") == 1
     assert [x["key"] for x in A["outreach"]["per_post"] if x["research"]] == ["outreach:2026-12-18:1", "outreach:2026-12-20:1"]
 
 
 def test_without_the_repositories_the_analysis_is_as_before(world):
     A, md = analyze(*world)
-    assert "weekly search" not in md and A["bots"]["teaching"]["research"] is None
+    assert "popular videos" not in md and A["bots"]["teaching"]["research"] is None

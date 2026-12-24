@@ -13,14 +13,14 @@ It changes two things in each bot every week, and a third only when Armaan says 
    building a scene. It holds specific, evidenced adjustments ("open on the moving picture, not the question: the 3
    reels that did were watched further through"). The bot rewrites it every week: it keeps what still holds, drops
    what doesn't, and adds what's new.
-3. **Topics.** Only ones Armaan picked from the weekly topic search (below).
+3. **Topics.** Only ones Armaan picked from its weekly suggestions, which come from popular videos (below).
 
 Like the other two, it posts nothing and never touches the real accounts. It reads numbers and edits text.
 
 ## Status
 
 Runs every Sunday at 16:40 IST; the first run with numbers was 20 December 2026. YouTube only so far. The SQL files it
-needs (below) are applied.
+needs (below) are applied, except `supabase/youtube_popular.sql`, which is new.
 
 **The first weeks change little, on purpose.** A young channel's numbers are noisy, so the bot ramps up by run count
 (`config.json` "phases"), and `improve.py` enforces it:
@@ -37,14 +37,15 @@ needs (below) are applied.
 - `RUNBOOK.md`: what the weekly routine does, stage by stage.
 - `improve.py`: matching posts to Shorts, comparing them, line-by-line retention notes, the weights, and the checks that
   hold each run to its phase. It prints SQL; the routine runs it with the Supabase connector.
-- `research.py`: the weekly topic search. It asks for it, holds what comes back to the pasted text and to both bots'
-  lists, and adds the topics Armaan names.
+- `research.py`: the weekly look at popular videos. It prints the search, holds the bot's suggestions to the rules and to
+  both bots' lists, and adds the topics Armaan picks.
 - `config.json`: thresholds, phases, the searches, and which assignment dimensions each bot lets it steer. The names
   inside a dimension (`course`, `puzzle`, …) are not listed here: they come from the bot's own `steering.json`, as last
   committed. If the database stores a name under an older one, `stored_as` maps it; `format_since` is the first day of a
   bot's current format, and older posts don't count towards its types and shapes.
-- `supabase/improvement_bot.sql`: the functions and tables it uses (applied).
-- `log/<date>.md`: one short entry per run: what changed and why, and which topics were picked. Its count sets the phase.
+- `supabase/`: the functions and tables it uses.
+- `log/<date>.md`: one short entry per run: what changed and why, and which topics were suggested and picked. Its count sets
+  the phase.
 - `tests/`: `python3 -m pytest -q tests/` runs the whole flow on made-up data.
 
 In the bots: `reels/steering.json` and `reels/feedback.md` (outreach), `steering.json` and `feedback.md` (teaching).
@@ -73,29 +74,30 @@ A scheduled cloud routine, once a week, with all three repositories attached:
      counts with at least three posts on each side, and only the last 120 days count.
 4. **Steer.** Edit each bot's assignment weights and rewrite its `feedback.md`, then commit both to that bot's `main`,
    so the bot's next daily run picks them up.
-5. **Report.** Write the week's numbers, what changed and why into a short report for Armaan. It ends with the week's
-   topic search.
+5. **Look at popular videos** and suggest topics (below).
+6. **Report.** Write the week's numbers, what changed and why into a short report for Armaan. It ends with the suggestions.
 
-## The weekly topic search
+## The weekly look at popular videos
 
-Our channel is too small for its own numbers to say much about topics. Other small channels have Shorts that take off, and
-YouTube Studio's Research page shows which: its outlier score says how many times more views a video got than its channel
-usually gets ([YouTube Help](https://support.google.com/youtube/answer/17232321)).
+Our channel is too small for its own numbers to say much about topics, so every run also looks at what other people's short
+videos are popular with.
 
-- **Armaan searches, the bot compares.** Each week's report asks for one search per bot, pasted twice: the Shorts with an
-  outlier score of 5x or more, and the same search without that filter. About five minutes; skipping it changes nothing.
-- **What counts:** a subject that took off on at least three channels and is at least twice as common among the Shorts
-  that took off as among the others. The bot sorts the Shorts by subject, `research.py check` does the counting.
-- **Armaan picks** from up to five topics, by number. Only those go into the bots' `topics.json`, marked with the day. Each
-  bot uses a marked topic first, one a day at most, within its own rules. We borrow the subject and the kind of question;
-  the titles, scripts and pictures are ours.
-- **It has to earn its place.** Once a bot has 8 Shorts on picked topics with a full week of numbers, they're set beside
-  its other Shorts from the same weeks. If they were neither watched further nor seen more, the bot stops asking.
+- **The bot looks.** It asks YouTube for the most viewed short videos of the last 30 days on 15 searches (`config.json`),
+  such as "math explained", "physics simulation" and "why does ice", and reads the titles and descriptions.
+- **It suggests up to five topics** that suit one of our bots, each with a link to the videos it comes from, one of them
+  with at least 100,000 views. Only the topic and the kind of question are borrowed; the titles, scripts and pictures are
+  ours. `research.py` refuses what we've covered, picked or passed over, and points out look-alikes.
+- **Armaan picks**, by number. Only those go into the bots' `topics.json`, marked with the day. Each bot uses a marked topic
+  first, one a day at most, within its own rules.
+- **Do they work?** Once Shorts on such topics have a full week of numbers, the report sets them beside the bot's others
+  from the same weeks: % viewed and views, as YouTube gives them. With so few posts that's a hint, not proof.
 
-Why it's done by hand: YouTube's [terms](https://www.youtube.com/static?template=terms) bar automated collecting without
-permission, and its [API rules](https://developers.google.com/youtube/terms/developer-policies) (III.E) bar working out
-such a score ourselves or combining other channels' numbers. The full reasoning is in memora-outreach-bot,
-`docs/superpowers/specs/2026-12-23-niche-research-design.md`.
+What YouTube's rules for its API say about this: listing the most viewed videos is among the uses its
+[guide](https://developers.google.com/youtube/terms/developer-policies-guide) calls acceptable. Scores of our own and
+adding up other channels' numbers aren't, and neither is keeping titles, names or view counts for more than 30 days
+([Developer Policies](https://developers.google.com/youtube/terms/developer-policies), III.E). So the bot works nothing out
+from the numbers, and they stay in the report: a topic and the log hold our own words only. The full reasoning is in
+memora-outreach-bot, `docs/superpowers/specs/2026-12-23-niche-research-design.md`.
 
 ## Rules it works under
 
@@ -134,6 +136,8 @@ connector.
 
 - `supabase/improvement_bot.sql` here: `youtube_uploads()` and `youtube_video_stats()` next to `youtube_weekly_stats()`
   (same Vault-backed client, no new OAuth), and the `post_performance` table, so each week reads only new numbers.
+- `supabase/youtube_popular.sql` here: `youtube_popular()`, the search for popular short videos (same access). Until it's
+  applied, the weekly run leaves that part out and says so.
 - In the bots, so a retention dip can be pinned to a line: memora-teaching-bot `supabase/teaching_posts_timeline.sql`
   and memora-outreach-bot `reels/supabase/outreach_reels_timeline.sql` (when each voice line was said; the teaching
   post's shape). The bots record these at "sent" once the columns exist.
