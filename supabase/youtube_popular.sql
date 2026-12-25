@@ -1,5 +1,5 @@
--- NOT APPLIED YET. Armaan runs it once in the SQL editor of the memora-outreach project (dtyiuknezuzqohdxicbg). Running it
--- again changes nothing. The weekly routine never applies schema changes. Tested in tests/test_popular_sql.py.
+-- APPLIED 2026-12-25, by Armaan in the SQL editor of the memora-outreach project (dtyiuknezuzqohdxicbg). Running it again
+-- changes nothing. The weekly routine never applies schema changes. Tested in tests/test_popular_sql.py.
 --
 -- What the weekly look at popular videos needs (RUNBOOK.md stage 10): YouTube's own search for short videos, most viewed
 -- first, read through the access Memora already has. Built like public.youtube_uploads() in improvement_bot.sql: SECURITY

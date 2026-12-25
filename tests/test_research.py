@@ -68,7 +68,8 @@ class Week:
     def used(self, rows): self.write("used.json", rows)
     def look(self, date=D): return research("look", "--date", date, "--repos", repos(self.R)).stdout
     def suggest(self, ok=True, date=D): return research("suggest", "--date", date, "--repos", repos(self.R), "--work", self.W, ok=ok)
-    def add(self, pick, ok=True, today="2026-12-28", date=D): return research("add", "--date", date, "--repos", repos(self.R), "--pick", pick, "--today", today, ok=ok)
+    def add(self, ok=True, today="2026-12-28", date=D): return research("add", "--date", date, "--repos", repos(self.R), "--today", today, ok=ok)
+    def drop(self, pick, ok=True, date=D): return research("drop", "--date", date, "--repos", repos(self.R), "--pick", pick, ok=ok)
     def topics(self, bot): return json.load(open(os.path.join(self.R[bot], "topics.json"), encoding="utf-8"))["topics"]
     def text(self, bot): return open(os.path.join(self.R[bot], "topics.json"), encoding="utf-8").read()
     def log(self, date=D): return open(os.path.join(self.R["improve"], "log", f"{date}.md"), encoding="utf-8").read()
@@ -140,14 +141,11 @@ def test_the_log_keeps_the_list_without_anything_from_youtube(week):
 def test_a_corrected_list_replaces_the_first_one(week):
     week.suggest(); week.ideas(GOOD[1:]); out = week.suggest().stdout
     assert week.log().count("Topic research:") == 1 and "decimals-outnumber" not in week.log() and "1. **Why a lemon" in out
-    week.add("1"); week.ideas(GOOD[:1]); week.suggest()                                  # Armaan asked for more after picking: a new list, below
-    assert week.log().count("Topic research:") == 2 and "Topics added: lemon-battery" in week.log()
-    week.add("1"); assert week.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers"
 
 
 def test_nothing_worth_suggesting(week):
-    week.ideas([]); assert "nothing" in week.suggest().stdout.lower()
-    assert "Topic research: nothing" in week.log() and week.add("1", ok=False).returncode != 0
+    week.ideas([]); assert "nothing" in week.suggest().stdout.lower() and "Topic research: nothing" in week.log()
+    assert "nothing to add" in week.add().stdout and week.changed()["teaching"] == week.changed()["outreach"] == [] and "Topics added" not in week.log()
 
 
 def test_it_needs_the_runs_log(week):
@@ -249,123 +247,139 @@ def test_the_same_topic_under_the_other_bots_name_counts(week):
 
 
 # ── adding ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_only_the_named_topics_are_added(sent):
+def test_the_whole_list_is_added(sent):
     before = {b: sent.text(b) for b in ("teaching", "outreach")}
-    sent.add("1,3")
-    assert sent.changed() == {"outreach": [], "teaching": ["M", "topics.json"], "improve": ["M", f"log/{D}.md"]}
+    out = sent.add().stdout
+    assert sent.changed() == {"outreach": ["M", "topics.json"], "teaching": ["M", "topics.json"], "improve": ["M", f"log/{D}.md"]}
+    assert "learning bot: decimals-outnumber-integers added" in out and "learning bot: bigger-infinity moved to the front" in out and "outreach bot: lemon-battery added" in out
     T = {t["slug"]: t for t in sent.topics("teaching")}
     new, old = T["decimals-outnumber-integers"], T["bigger-infinity"]
     assert {k: new[k] for k in NEW_T} == NEW_T and new["research"] == old["research"] == "2026-12-28"
-    assert GOOD[0]["theirs"] in new["seen"] and GOOD[2]["theirs"] in old["seen"]
+    assert new["seen"] == "popular Shorts already tell it this way: " + GOOD[0]["theirs"] and GOOD[2]["theirs"] in old["seen"]
     a, b = before["teaching"].splitlines(), sent.text("teaching").splitlines()           # every other line is untouched
     assert len(b) == len(a) + 1 and [l for l in a if l.rstrip(",") not in {x.rstrip(",") for x in b}] == [a[7]]
-    assert len(sent.topics("teaching")) == 5 and sent.text("outreach") == before["outreach"]
+    assert len(sent.topics("teaching")) == 5 and sent.topics("outreach")[:3] == OUTREACH["topics"] and len(sent.topics("outreach")) == 4
 
 
-def test_a_pick_days_later_needs_nothing_but_the_log(sent):
-    shutil.rmtree(sent.W); sent.add("2")                                                 # the session's own files are long gone
+def test_adding_needs_nothing_but_the_log(sent):
+    shutil.rmtree(sent.W); sent.add()                                                    # the session's own files are long gone
     assert sent.topics("outreach")[-1]["slug"] == "lemon-battery"
 
 
-def test_a_pick_still_works_after_switching_it_off(sent):
-    research("stop", "--date", D, "--repos", repos(sent.R), "--why", "enough for now"); sent.add("1")
+def test_adding_still_works_after_switching_it_off(sent):
+    research("stop", "--date", D, "--repos", repos(sent.R), "--why", "enough for now"); sent.add()
     assert sent.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and "off since" in sent.look("2027-01-03").replace("Switched ", "")
 
 
 def test_what_is_known_about_a_topic_stays(week):
     week.ideas([GOOD[0] | {"topic": "terminal-velocity"}]); week.used([NEVER | {"topic": "terminal-velocity"}, NEVER | {"topic": "feather-fall"}])      # it has a "seen" already
-    week.suggest(); week.add("1")
+    week.suggest(); week.add()
     assert week.topics("teaching")[1]["seen"].startswith("Somebody 'Falling'; ") and GOOD[0]["theirs"] in week.topics("teaching")[1]["seen"]
 
 
 def test_an_outreach_topic_gets_the_fields_its_reels_need(sent):
-    sent.add("2")
+    sent.add()
     t = sent.topics("outreach")[-1]
     assert t == {"subject": "Chemistry", "topic": NEW_O["topic"], "slug": "lemon-battery", "archetype": "micro-lesson", "level": "younger",
                  "safe_for": "all", "notes": t["notes"], "reel": True, "reel_only": True, "research": "2026-12-28"}
     assert t["notes"].startswith(NEW_O["notes"]) and GOOD[1]["theirs"] in t["notes"] and "different angle" in t["notes"]
     assert sent.text("outreach") == json.dumps(json.loads(sent.text("outreach")), indent=2, ensure_ascii=False) + "\n"      # the file's own layout
-    assert sent.changed()["teaching"] == []
 
 
 def test_an_old_outreach_topic_moves_up(week):
     week.ideas([GOOD[1] | {"topic": "salt-melts-ice"}]); week.used([NEVER | {"topic": "salt-melts-ice"}])
-    week.suggest(); week.add("1")
+    week.suggest(); week.add()
     t = week.topics("outreach")[0]
     assert t["research"] == "2026-12-28" and t["notes"].startswith("Salt water freezes lower.") and GOOD[1]["theirs"] in t["notes"] and len(week.topics("outreach")) == 3
     assert {k: v for k, v in t.items() if k not in ("research", "notes")} == {k: v for k, v in OUTREACH["topics"][0].items() if k != "notes"}
+    assert week.changed()["teaching"] == []
 
 
-def test_the_log_says_what_came_of_it(sent):
-    sent.add("1")
-    assert sent.log().endswith("Topics added: decimals-outnumber-integers (learning bot).\nPassed over: lemon-battery, bigger-infinity\n")
+def test_the_log_says_what_was_added(sent):
+    sent.add()
+    assert sent.log().endswith("\nTopics added: decimals-outnumber-integers (learning bot), lemon-battery (outreach bot), bigger-infinity (learning bot).\n")
 
 
-def test_all_or_none(sent):
-    sent.add("none"); assert sent.changed()["teaching"] == sent.changed()["outreach"] == [] and "Topics added: none." in sent.log()
-    sent.add("all"); assert len(sent.topics("teaching")) == 5 and len(sent.topics("outreach")) == 4 and "Passed over" not in sent.log().split("Topics added: none.")[1].split("\n", 2)[2]
+def test_a_list_is_added_once(sent):
+    """also when one of them has been taken out since: it must not come back"""
+    sent.add(); sent.drop("1"); before = sent.text("teaching"), sent.text("outreach"), sent.log()
+    assert "added already" in sent.add(ok=False).stdout and (sent.text("teaching"), sent.text("outreach"), sent.log()) == before
 
 
-def test_all_the_others(sent):
-    sent.add("1"); sent.add("all"); assert len(sent.topics("teaching")) == 5 and len(sent.topics("outreach")) == 4
+def test_what_is_next_in_line_is_not_suggested_again(sent):
+    sent.add(); sent.commit(); sent.run_on("2027-01-03"); r = sent.suggest(ok=False, date="2027-01-03").stdout
+    assert "bigger-infinity was already added, on 2026-12-28" in r and "decimals-outnumber-integers is already in the learning bot's list" in r and "lemon-battery is already in the outreach bot's list" in r
 
 
-def test_what_was_passed_over_is_not_suggested_again(sent):
-    sent.add("3"); sent.commit(); sent.run_on("2027-01-03")
+def test_a_second_list_on_the_same_day(sent):
+    """Armaan asks for other ideas: the first list stays in the log, the new one is added on top"""
+    sent.add(); sent.ideas([GOOD[1] | {"topic": NEW_O | {"slug": "coin-battery", "topic": "Coins in vinegar make a voltage"}}])
+    sent.suggest(); sent.add()
+    assert [t["slug"] for t in sent.topics("outreach")[-2:]] == ["lemon-battery", "coin-battery"] and sent.log().count("Topic research: ") == sent.log().count("Topics added: ") == 2
+    sent.drop("1"); assert [t["slug"] for t in sent.topics("outreach")[-2:]] == ["causes-vs-triggers", "lemon-battery"]      # the numbers are the new list's
+
+
+def test_a_list_that_changed_in_the_meantime(sent):
+    p = os.path.join(sent.R["teaching"], "topics.json"); s = open(p, encoding="utf-8").read()
+    open(p, "w", encoding="utf-8").write(s.replace('"slug": "bigger-infinity"', '"slug": "decimals-outnumber-integers"')); now = sent.text("teaching"), sent.text("outreach"), sent.log()
+    out = sent.add(ok=False).stdout
+    assert "already in the learning bot's list" in out and "not in the learning bot's list" in out and (sent.text("teaching"), sent.text("outreach"), sent.log()) == now
+
+
+def test_a_week_without_a_list(week):
+    for r in (week.add(ok=False), week.drop("1", ok=False)): assert r.returncode == 1 and "no list" in r.stdout and nothing_changed(week)
+
+
+# ── taking one out ───────────────────────────────────────────────────────────────────────────────────────────────────
+def test_a_new_topic_taken_out_is_gone(sent):
+    before = {b: sent.text(b) for b in ("teaching", "outreach")}
+    sent.add(); out = sent.drop("1,2").stdout
+    assert "decimals-outnumber-integers" in out and "lemon-battery" in out and "bigger-infinity" not in out
+    assert sent.text("outreach") == before["outreach"] and [t["slug"] for t in sent.topics("teaching")] == ["hilbert-hotel", "terminal-velocity", "bigger-infinity", "endless-2"]
+    a, b = before["teaching"].splitlines(), sent.text("teaching").splitlines(); assert len(a) == len(b) and [x for x, y in zip(a, b) if x != y] == [a[7]]      # only the one still next in line
+    assert sent.log().endswith("(learning bot).\nTaken out: decimals-outnumber-integers, lemon-battery\n")
+
+
+def test_an_old_topic_taken_out_goes_back_to_its_place(sent):
+    before = [t["slug"] for t in sent.topics("teaching")]
+    sent.add(); sent.drop("3"); t = {t["slug"]: t for t in sent.topics("teaching")}["bigger-infinity"]
+    assert "research" not in t and [t["slug"] for t in sent.topics("teaching")] == before + ["decimals-outnumber-integers"]
+
+
+def test_what_was_taken_out_is_not_suggested_again(sent):
+    sent.add(); sent.drop("1,2,3"); sent.commit(); sent.run_on("2027-01-03")
     r = sent.suggest(ok=False, date="2027-01-03").stdout
-    assert "decimals-outnumber-integers was passed over" in r and D in r and "lemon-battery was passed over" in r
+    assert all(f"{x} was taken out" in r for x in ("decimals-outnumber-integers", "lemon-battery", "bigger-infinity")) and D in r
     sent.ideas([GOOD[1] | {"topic": NEW_O | {"slug": "fruit-battery", "topic": "A lemon that can power a clock"}}])      # nor under another name
     assert "lemon-battery" in sent.suggest(ok=False, date="2027-01-03").stdout
     sent.ideas([GOOD[1] | {"topic": NEW_O | {"slug": "coin-battery", "topic": "Coins in vinegar make a voltage"}}]); sent.suggest(date="2027-01-03")
 
 
-def test_a_topic_added_after_all_is_not_passed_over(sent):
-    """not even if the other bot has one by the same name"""
-    p = os.path.join(sent.R["outreach"], "topics.json"); doc = json.load(open(p, encoding="utf-8"))
-    doc["topics"].append(OUTREACH["topics"][0] | {"slug": "bigger-infinity"}); json.dump(doc, open(p, "w"))
-    sent.add("1"); sent.add("3"); sent.run_on("2027-01-03"); sent.ideas([GOOD[1] | {"topic": "bigger-infinity"}])
-    assert "passed over" not in sent.suggest(date="2027-01-03").stdout
+@pytest.mark.parametrize("pick", ["4", "0", "1,9", "one", "", "all"])
+def test_a_number_that_is_not_on_the_list_takes_nothing_out(sent, pick):
+    sent.add(); before = sent.text("teaching"), sent.text("outreach"), sent.log()
+    assert sent.drop(pick, ok=False).returncode != 0 and (sent.text("teaching"), sent.text("outreach"), sent.log()) == before
+
+
+def test_only_what_is_there_can_be_taken_out(sent):
+    before = sent.log(); assert "isn't one of the next topics" in sent.drop("1", ok=False).stdout and sent.log() == before      # not added yet
+    sent.add(); sent.drop("1"); sent.drop("3"); now = sent.text("teaching"), sent.log()
+    for n in "13": assert "isn't one of the next topics" in sent.drop(n, ok=False).stdout and (sent.text("teaching"), sent.log()) == now
 
 
 def test_an_unanswered_list_may_come_back(sent):
+    """a run that stopped between the two commands: the list never reached the bots"""
     sent.run_on("2027-01-03"); sent.suggest(date="2027-01-03")
 
 
-def test_a_second_pick_later_in_the_week(sent):
-    sent.add("1"); sent.add("2")
-    assert sent.topics("teaching")[-1]["slug"] == "decimals-outnumber-integers" and sent.topics("outreach")[-1]["slug"] == "lemon-battery"
-    assert sent.log().rstrip().endswith("Passed over: bigger-infinity")                  # and not the one picked on the first day
-
-
-@pytest.mark.parametrize("pick", ["4", "0", "1,9", "one", ""])
-def test_a_number_that_is_not_on_the_list_adds_nothing(sent, pick):
-    assert sent.add(pick, ok=False).returncode != 0 and nothing_changed(sent)
-
-
-def test_adding_twice_changes_nothing(sent):
-    sent.add("1,3"); before = sent.text("teaching"), sent.log()
-    for n in "13": assert "already" in sent.add(n, ok=False).stdout and (sent.text("teaching"), sent.log()) == before      # a new one, an old one
-
-
-def test_a_list_that_changed_in_the_meantime(sent):
-    p = os.path.join(sent.R["teaching"], "topics.json"); s = open(p, encoding="utf-8").read()
-    open(p, "w", encoding="utf-8").write(s.replace('"slug": "bigger-infinity"', '"slug": "decimals-outnumber-integers"')); now = sent.text("teaching"), sent.log()
-    assert "already in the learning bot's list" in sent.add("1", ok=False).stdout and "not in the learning bot's list" in sent.add("3", ok=False).stdout
-    assert (sent.text("teaching"), sent.log()) == now
-
-
-def test_a_week_without_a_list(week):
-    assert "no list" in week.add("1", ok=False).stdout and nothing_changed(week)
-
-
 # ── how these topics did ─────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_analysis_sets_picked_topics_beside_the_rest(week):
+def test_the_analysis_sets_these_topics_beside_the_rest(week):
     R, W = week.R, week.W
     posts = json.load(open(f"{W}/posts.json"))
     for p in posts: p["topic"] = f"{p['bot']}-{p['slug']}"
     json.dump(posts, open(f"{W}/posts.json", "w"))
     p = os.path.join(R["outreach"], "topics.json"); doc = json.load(open(p))
-    marks = {"outreach-s3": "2026-12-18", "outreach-s5": "2026-12-20", "outreach-s0": "2026-12-20"}       # s0 was posted on the 15th, before it was picked
+    marks = {"outreach-s3": "2026-12-18", "outreach-s5": "2026-12-20", "outreach-s0": "2026-12-20"}       # s0 was posted on the 15th, before it was marked
     doc["topics"] += [{"slug": k, "research": v} for k, v in marks.items()]; json.dump(doc, open(p, "w"))
     video_stats(W, lambda v, t: t.update(averageViewPercentage=70.0, views=500) if v in ("ovid0000003x", "ovid0000005x") else None)
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)

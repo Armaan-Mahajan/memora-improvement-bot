@@ -312,14 +312,14 @@ def picked_topics(R):
 
 
 def beside_the_rest(compared):
-    """The Shorts on picked topics next to the bot's others made since the first of them: two medians each, as YouTube
+    """The Shorts on topics from popular videos next to the bot's others made since the first of them: two medians each, as YouTube
     counts them and never divided by one another. None before the first one has a full week."""
-    picked = [x for x in compared if x["research"]]
-    if not picked: return None
-    since = min(str(x["post"]["run_date"])[:10] for x in picked)
+    popular = [x for x in compared if x["research"]]
+    if not popular: return None
+    since = min(str(x["post"]["run_date"])[:10] for x in popular)
     others = [x for x in compared if not x["research"] and str(x["post"]["run_date"])[:10] >= since]
     pct, views = (lambda xs: median([x["r7"]["avg_view_pct"] for x in xs])), (lambda xs: median([x["r7"]["views"] for x in xs]))
-    return {"posts": len(picked), "median_view_pct": pct(picked), "median_views": views(picked), "others": len(others),
+    return {"posts": len(popular), "median_view_pct": pct(popular), "median_views": views(popular), "others": len(others),
             "others_median_view_pct": pct(others), "others_median_views": views(others), "since": since}
 
 

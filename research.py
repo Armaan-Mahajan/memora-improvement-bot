@@ -2,19 +2,23 @@
 """The weekly look at popular videos (RUNBOOK.md stage 10): topics doing well on other channels, for our bots to cover in
 their own way.
 
-YouTube's search lists last month's most viewed short videos (supabase/youtube_popular.sql). The run reads that list, picks
-up to five topics that suit one of our bots and writes them down as suggestions; this script holds them to the rules. Only
-the topic is borrowed, in our own words: no title, channel name or figure of theirs goes into a repository, and nothing is
-worked out from their numbers (YouTube's API rules; README "The weekly look at popular videos").
+YouTube's search lists last month's most viewed short videos (supabase/youtube_popular.sql). The run reads that list and
+picks up to five topics that suit one of our bots; this script holds them to the rules and puts them into the bots' lists,
+where they're the next ones made (Armaan, 2026-12-25). Only the topic is borrowed, in our own words: no title, channel name
+or figure of theirs goes into a repository, and nothing is worked out from their numbers (YouTube's API rules; README "The
+weekly look at popular videos").
 
   research.py look    --date D --repos OUT,TEACH,IMPROVE
                         the SQL that fetches the list, a few searches a line, or a note that this is switched off
   research.py suggest --date D --repos OUT,TEACH,IMPROVE --work W
                         reads W/research/suggestions.json and, for topics already on a list, used.json. Prints what's wrong
                         (exit 1), or writes the suggestions into log/D.md and prints the numbered list for the report
-  research.py add     --date D --repos OUT,TEACH,IMPROVE --pick 1,3 | all | none
-                        writes those topics from the list in log/D.md, and no others, into the bots' topics.json, and what
-                        came of the list into the log. Both bots use such a topic first, at most one a day
+  research.py add     --date D --repos OUT,TEACH,IMPROVE
+                        puts the topics of the list in log/D.md into the bots' topics.json, marked with today's date: from
+                        then on they're the next ones each bot makes, the newest first
+  research.py drop    --date D --repos OUT,TEACH,IMPROVE --pick 1,3
+                        takes those out again. A new topic leaves the list, an older one goes back to its usual place, and
+                        neither is suggested again
   research.py stop    --date D --repos OUT,TEACH,IMPROVE --why "…"      switches it off, until
   research.py start   --date D --repos OUT,TEACH,IMPROVE
 
@@ -34,7 +38,7 @@ NEEDS = {"teaching": ("slug", "subject", "tier", "level", "visual", "formats", "
          "outreach": ("subject", "topic", "slug", "level", "notes")}      # the rest of an outreach topic is always the same
 ONE_OF = {"teaching": ("subject", "tier", "level", "visual"), "outreach": ("subject", "level")}      # as used in the bot's own list
 SIZE = {"topic": (8, 80), "claim": (10, 250), "notes": (60, 400), "theirs": (20, 200)}
-MARK, OFF, ON, ADDED, PASSED = "Topic research: ", "Topic research: off. ", "Topic research: on.", "Topics added: ", "Passed over: "
+MARK, OFF, ON, ADDED, OUT = "Topic research: ", "Topic research: off. ", "Topic research: on.", "Topics added: ", "Taken out: "
 
 
 def fail(*problems):
@@ -70,23 +74,26 @@ def off_since(R):
 
 
 def newest_list(R, date):
-    """the suggestions in that day's log; the last list, if there are several"""
-    out = []
+    """the last list of suggestions in that day's log and whether it was added; None and False without a list"""
+    S, added = None, False
     for l in read(log_path(R, date)).splitlines():
-        if l.startswith(MARK) and not l.startswith(OFF) and l != ON: out = []
-        elif s := suggestion(l): out.append(s)
-    return out
+        if l.startswith(MARK) and not l.startswith(OFF) and l != ON: S, added = [], False
+        elif s := suggestion(l): S.append(s)
+        elif l.startswith(ADDED): added = True
+    return S, added
 
 
-def passed_over(R, T):
-    """{slug: (date, topic)}: suggestions turned down and not added since"""
+def slug_of(s): return s["topic"] if isinstance(s["topic"], str) else s["topic"]["slug"]
+
+
+def taken_out(R, T):
+    """{slug: (date, topic)}: what Armaan had taken out again"""
     known, out = {t["slug"]: t for b in T for t in T[b]}, {}
-    marked = {t["slug"] for b in T for t in T[b] if t.get("research")}
     for d, l in logged(R):
         s = suggestion(l)
         if s and isinstance(s["topic"], dict): known.setdefault(s["topic"]["slug"], s["topic"])
-        if l.startswith(PASSED): out |= {x: (d, known.get(x) or {"slug": x, "topic": x}) for x in re.split(r",\s*", l[len(PASSED):].strip())}
-    return {k: v for k, v in out.items() if k not in marked}
+        if l.startswith(OUT): out |= {x: (d, known.get(x) or {"slug": x, "topic": x}) for x in re.split(r",\s*", l[len(OUT):].strip())}
+    return out
 
 
 # ── look, stop, start ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -151,10 +158,10 @@ def names(slug, bot, T):
     return {slug} | {o["slug"] for o in T["outreach"] if slug in (o.get("teaching") or [])}
 
 
-def taken(slug, T): return [f"{slug} is already in the {NAME[b]}'s list" for b in T if slug in {x["slug"] for x in T[b]}]
+def listed(slug, T): return [f"{slug} is already in the {NAME[b]}'s list" for b in T if slug in {x["slug"] for x in T[b]}]
 
 
-def new_topic_problems(t, bot, T, earlier, over, compared):
+def new_topic_problems(t, bot, T, earlier, gone, compared):
     bad = []
     extra = set(t) - set(NEEDS[bot]) - ({"famous"} if bot == "teaching" else set())
     if extra: bad.append(f"fields it doesn't take: {', '.join(sorted(extra))}")
@@ -168,13 +175,13 @@ def new_topic_problems(t, bot, T, earlier, over, compared):
     if t.get("famous", True) is not True: bad.append("famous: true, or leave it out")
     for k, (lo, hi) in SIZE.items():
         if k in NEEDS[bot] and not lo <= len(str(t[k])) <= hi: bad.append(f"{k}: {lo} to {hi} characters, not {len(str(t[k]))}")
-    bad += taken(t["slug"], T)
+    bad += listed(t["slug"], T)
     for o in look_alikes(t, T["teaching"] + T["outreach"] + earlier):
         if o["slug"] not in compared:
             bad.append(f"looks like {o['slug']} (\"{o['topic']}\"): if that's the same lesson, use it instead; if not, name it in not_the_same_as")
-    for o in look_alikes(t, [x for _, x in over.values()]):
+    for o in look_alikes(t, [x for _, x in gone.values()]):
         if o["slug"] not in compared:
-            bad.append(f"looks like {o['slug']} (\"{o['topic']}\"), passed over on {over[o['slug']][0]}: if that's the same lesson, leave it out; if not, name it in not_the_same_as")
+            bad.append(f"looks like {o['slug']} (\"{o['topic']}\"), taken out on {gone[o['slug']][0]}: if that's the same lesson, leave it out; if not, name it in not_the_same_as")
     return bad
 
 
@@ -193,7 +200,7 @@ def old_topic_problems(slug, bot, T, used, date):
     t = next((x for x in T[bot] if x["slug"] == slug), None)
     if not t: return [f"{slug} is not in the {NAME[bot]}'s list"]
     if bot == "outreach" and not t.get("reel"): return [f"{slug} is not a reel topic"]
-    if t.get("research"): return [f"{slug} was already picked, on {t['research']}"]
+    if t.get("research"): return [f"{slug} was already added, on {t['research']}"]
     if t.get("series"): return [f"{slug} is part of a series, which has its own order"]
     if t.get("status") == "retired": return [f"{slug} is retired"]
     bad = []
@@ -221,7 +228,7 @@ def cmd_suggest(a):
     if off := off_since(R): fail(f"this has been off since {off[0]} ({off[1]}); research.py start switches it on")
     at = lambda name: os.path.join(a.work, "research", name)
     if not os.path.exists(at("suggestions.json")): fail(f"there is no {at('suggestions.json')}")
-    S, used, over = load(at("suggestions.json")), load(at("used.json")), passed_over(R, T)
+    S, used, gone = load(at("suggestions.json")), load(at("used.json")), taken_out(R, T)
     if not (isinstance(S, list) and all(isinstance(s, dict) for s in S)): fail("suggestions.json: a list of suggestions, its shape is at the top of research.py")
     bad, earlier, shown = [f"{len(S)} suggestions: {C['at_most']} at most"] if len(S) > C["at_most"] else [], [], []
     ask = sorted({n for s in S if isinstance(s.get("topic"), str) and s.get("bot") in T for n in names(s["topic"], s["bot"], T)
@@ -236,8 +243,8 @@ def cmd_suggest(a):
             p += borrowed(like, new.get("topic", ""), [theirs] + [str(new[k]) for k in ("slug", "topic", "claim", "notes") if new.get(k)])
         if not lo <= len(theirs) <= hi: p.append(f"theirs: how those videos tell it, in {lo} to {hi} characters, not {len(theirs)}")
         if old: slug = t; p += old_topic_problems(t, bot, T, used, a.date); t = next((x for x in T[bot] if x["slug"] == slug), {"slug": slug, "topic": slug})
-        else: t, slug = new, new.get("slug"); p += new_topic_problems(t, bot, T, earlier, over, s.get("not_the_same_as") or [])
-        if slug in over: p.append(f"{slug} was passed over on {over[slug][0]}")
+        else: t, slug = new, new.get("slug"); p += new_topic_problems(t, bot, T, earlier, gone, s.get("not_the_same_as") or [])
+        if slug in gone: p.append(f"{slug} was taken out on {gone[slug][0]}")
         if slug in {x["slug"] for x in earlier}: p.append(f"{slug} is suggested twice")
         if t.get("slug") and t.get("topic"): earlier.append(t)
         bad += [f"{i}. {x}" for x in p]; shown.append((bot, t, old, like))
@@ -249,20 +256,19 @@ def cmd_suggest(a):
     lines = [f"{MARK}{head}, from YouTube's most viewed short videos of the last {C['days']} days."]
     lines += [f"{i}. " + json.dumps({"bot": s["bot"], "topic": s["topic"], "theirs": s["theirs"].strip()}, ensure_ascii=False) for i, s in enumerate(S, 1)]
     text = read(log_path(R, a.date)); start = text.rfind("\n" + MARK)
-    if start >= 0 and "\n" + ADDED not in text[start:]: text = text[:start]                 # nobody has answered that one yet: this replaces it
+    if start >= 0 and "\n" + ADDED not in text[start:]: text = text[:start]                 # that one wasn't added yet: this replaces it
     write(log_path(R, a.date), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
     if not S: print("Nothing to suggest this week. The report says so in one line."); return
     print(f"**Topics from popular videos** (YouTube, most viewed of the last {C['days']} days)\n")
     for i, (bot, t, old, like) in enumerate(shown, 1):
         print(f"{i}. **{md(t['topic'])}** ({NAME[bot]}, {t['subject']}, {'already on its list' if old else 'new'})\n   Like "
               + "; ".join(f"[{md(x[4])}](https://www.youtube.com/watch?v={x[0]}) by {md(x[3])}, {count(x[1])}" for x in like) + ".")
-    print("\nReply with the numbers to add, such as \"1, 3\", or \"all\" or \"none\".")
 
 
-# ── add ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── add, drop ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def with_marks(s, T, today):
     """the topic as it goes into its bot's list: marked with the day, and saying how others tell it already"""
-    bot, t, theirs = s["bot"], s["topic"], "popular Shorts already tell it as: " + s["theirs"].rstrip(". "); old = isinstance(t, str)
+    bot, t, theirs = s["bot"], s["topic"], "popular Shorts already tell it this way: " + s["theirs"].rstrip(". "); old = isinstance(t, str)
     if old: t = next(x for x in T[bot] if x["slug"] == t)
     if bot == "teaching": return t | {"seen": f"{t['seen']}; {theirs}" if t.get("seen") else theirs, "research": today}
     if not old:
@@ -271,58 +277,67 @@ def with_marks(s, T, today):
     return t | {"notes": f"{(t.get('notes') or '').rstrip()} {theirs[0].upper()}{theirs[1:]}. Take a different angle.".strip(), "research": today}
 
 
-def new_list(text, bot, topics):
-    """The bot's topics.json with these topics in it, every other line as it was."""
+def new_list(text, bot, topics, gone):
+    """The bot's topics.json with these topics in it and those in `gone` out of it, every other line as it was."""
     if bot == "outreach":
         doc = json.loads(text); by = {t["slug"]: t for t in topics}
-        doc["topics"] = [by.pop(t["slug"], t) for t in doc["topics"]] + list(by.values())
+        doc["topics"] = [by.pop(t["slug"], t) for t in doc["topics"] if t["slug"] not in gone] + list(by.values())
         return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-    lines = text.split("\n"); at = {json.loads(l.strip().rstrip(","))["slug"]: i for i, l in enumerate(lines) if l.startswith('  {"slug"')}   # one topic to a line
-    for t in topics:
-        row = "  " + json.dumps(t, ensure_ascii=False)
-        if t["slug"] in at: lines[at[t["slug"]]] = row + ("," if lines[at[t["slug"]]].endswith(",") else "")
-        else:
-            i = max(at.values()); lines[i] += ","; lines.insert(i + 1, row); at[t["slug"]] = i + 1
-    return "\n".join(lines)
+    lines = text.split("\n"); n = [i for i, l in enumerate(lines) if l.startswith('  {"slug"')]       # one topic to a line, all in one block
+    rows = {json.loads(l.rstrip(","))["slug"]: l.rstrip(",") for l in lines[n[0]:n[-1] + 1]} | {t["slug"]: "  " + json.dumps(t, ensure_ascii=False) for t in topics}
+    return "\n".join(lines[:n[0]] + [",\n".join(r for x, r in rows.items() if x not in gone)] + lines[n[-1] + 1:])
+
+
+def save(a, R, T, topics, gone, line):
+    """both lists and a line for the log; everything is worked out and read back before anything is written"""
+    texts = {}
+    for bot in NAME:
+        if not topics[bot] and not gone[bot]: continue
+        texts[bot] = new_list(read(list_path(R, bot)), bot, topics[bot], gone[bot])
+        want = {t["slug"]: t for t in T[bot] + topics[bot] if t["slug"] not in gone[bot]}
+        assert json.loads(texts[bot])["topics"] == list(want.values()), f"{bot}: the new topics.json doesn't read back"
+    for bot, text in texts.items(): write(list_path(R, bot), text)
+    write(log_path(R, a.date), read(log_path(R, a.date)).rstrip("\n") + "\n" + line + "\n")
 
 
 def cmd_add(a):
-    R = repos(a.repos); need_log(R, a.date); T, S = topic_lists(R), newest_list(R, a.date)
-    if not S: fail(f"there is no list of suggestions in log/{a.date}.md")
-    slug = lambda s: s["topic"] if isinstance(s["topic"], str) else s["topic"]["slug"]
-    added = lambda s: any(t["slug"] == slug(s) and t.get("research") for t in T[s["bot"]])
-    pick = a.pick.strip().lower()
-    if pick in ("all", "none"): chosen = [s for s in S if pick == "all" and not added(s)]
-    else:
-        numbers = [x.strip() for x in pick.split(",")]
-        if any(not x.isdigit() or not 1 <= int(x) <= len(S) for x in numbers): fail(f"--pick {a.pick!r}: numbers from 1 to {len(S)}, all or none")
-        chosen = [S[i - 1] for i in sorted({int(x) for x in numbers})]
-    bad = [f"{S.index(s) + 1}. {p}" for s in chosen for p in (old_topic_problems(slug(s), s["bot"], T, [], a.date) if isinstance(s["topic"], str) else taken(slug(s), T))]
+    R = repos(a.repos); need_log(R, a.date); T, (S, added) = topic_lists(R), newest_list(R, a.date)
+    if S is None: fail(f"there is no list of suggestions in log/{a.date}.md")
+    if added: fail(f"the list in log/{a.date}.md was added already")
+    if not S: print("nothing to add"); return
+    bad = [f"{i}. {p}" for i, s in enumerate(S, 1) for p in (old_topic_problems(s["topic"], s["bot"], T, [], a.date) if isinstance(s["topic"], str) else listed(slug_of(s), T))]
     if bad: fail(*bad)
-    today = a.today or dt.datetime.now(IST).date().isoformat(); texts = {}
-    for bot in NAME:
-        topics = [with_marks(s, T, today) for s in chosen if s["bot"] == bot]
-        if not topics: continue
-        texts[bot] = new_list(read(list_path(R, bot)), bot, topics)
-        was, now = [t["slug"] for t in T[bot]], {t["slug"]: t for t in json.loads(texts[bot])["topics"]}      # read it back before writing
-        assert list(now) == was + [t["slug"] for t in topics if t["slug"] not in was] and all(now[t["slug"]] == t for t in topics), f"{bot}: the new topics.json doesn't read back"
-    passed = [slug(s) for s in S if s not in chosen and not added(s)]
-    log = [ADDED + (", ".join(f"{slug(s)} ({NAME[s['bot']]})" for s in chosen) or "none") + "."] + ([PASSED + ", ".join(passed)] if passed else [])
-    for bot, text in texts.items(): write(list_path(R, bot), text)                       # everything is worked out before anything is written
-    write(log_path(R, a.date), read(log_path(R, a.date)).rstrip("\n") + "\n" + "\n".join(log) + "\n")
-    print("\n".join([f"{NAME[s['bot']]}: {slug(s)} {'moved to the front' if isinstance(s['topic'], str) else 'added'}" for s in chosen] or ["nothing added"]))
+    today = a.today or dt.datetime.now(IST).date().isoformat()
+    save(a, R, T, {b: [with_marks(s, T, today) for s in S if s["bot"] == b] for b in NAME}, {b: set() for b in NAME},
+         ADDED + ", ".join(f"{slug_of(s)} ({NAME[s['bot']]})" for s in S) + ".")
+    for s in S: print(f"{NAME[s['bot']]}: {slug_of(s)} {'moved to the front' if isinstance(s['topic'], str) else 'added'}")
+
+
+def cmd_drop(a):
+    R = repos(a.repos); need_log(R, a.date); T, (S, _) = topic_lists(R), newest_list(R, a.date)
+    if S is None: fail(f"there is no list of suggestions in log/{a.date}.md")
+    numbers = [x.strip() for x in a.pick.split(",")]
+    if any(not x.isdecimal() or not 1 <= int(x) <= len(S) for x in numbers): fail(f"--pick {a.pick!r}: numbers from 1 to {len(S)}")
+    out = [S[i - 1] for i in sorted({int(x) for x in numbers})]
+    now = {b: {t["slug"]: t for t in T[b] if t.get("research")} for b in NAME}
+    bad = [f"{S.index(s) + 1}. {slug_of(s)} isn't one of the next topics in the {NAME[s['bot']]}'s list" for s in out if slug_of(s) not in now[s["bot"]]]
+    if bad: fail(*bad)
+    back = {b: [{k: v for k, v in now[b][s["topic"]].items() if k != "research"} for s in out if s["bot"] == b and isinstance(s["topic"], str)] for b in NAME}
+    save(a, R, T, back, {b: {slug_of(s) for s in out if s["bot"] == b and isinstance(s["topic"], dict)} for b in NAME}, OUT + ", ".join(slug_of(s) for s in out))
+    for s in out: print(f"{NAME[s['bot']]}: {slug_of(s)} {'back in its usual place' if isinstance(s['topic'], str) else 'taken out'}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("look", "suggest", "add", "stop", "start"):
+    for name in ("look", "suggest", "add", "drop", "stop", "start"):
         s = sub.add_parser(name); s.add_argument("--date", required=True); s.add_argument("--repos", required=True)
         if name == "suggest": s.add_argument("--work", required=True)
-        if name == "add": s.add_argument("--pick", required=True); s.add_argument("--today", help="default: today in IST")
+        if name == "add": s.add_argument("--today", help="default: today in IST")
+        if name == "drop": s.add_argument("--pick", required=True, help="numbers from the list, such as 1,3")
         if name == "stop": s.add_argument("--why", required=True)
     a = ap.parse_args()
-    {"look": cmd_look, "suggest": cmd_suggest, "add": cmd_add, "stop": cmd_switch, "start": cmd_switch}[a.cmd](a)
+    {"look": cmd_look, "suggest": cmd_suggest, "add": cmd_add, "drop": cmd_drop, "stop": cmd_switch, "start": cmd_switch}[a.cmd](a)
 
 
 if __name__ == "__main__":
