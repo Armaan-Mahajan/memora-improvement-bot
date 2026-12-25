@@ -115,7 +115,7 @@ def test_armaan_can_switch_it_off_and_on(week):
     assert week.look("2027-01-10").startswith("select"); week.suggest(date="2027-01-03")
 
 
-@pytest.mark.parametrize("why", ["views fell anyway", "it brought us 12 subscribers", "our channel is too small for it"])
+@pytest.mark.parametrize("why", ["views fell anyway", "it brought us 12 subscribers", "the channel is too small for it"])     # made up
 def test_the_reason_for_stopping_is_public_too(week, why):
     r = research("stop", "--date", D, "--repos", repos(week.R), "--why", why, ok=False)
     assert r.returncode == 1 and "is public" in r.stdout and nothing_changed(week)

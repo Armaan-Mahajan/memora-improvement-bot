@@ -145,10 +145,11 @@ Topic research: 1 suggestion, from YouTube's most viewed short videos of the las
 1. {"bot": "teaching", "topic": {"slug": "bounce", "claim": "each bounce is 64% as high; 3 views of the ball, 1.5x slower"}, "theirs": "as a small channel's slow reveal"}
 Topics added: bounce (learning bot).
 """
+# Every one of these is made up: figures the check must refuse, words about the whole it must refuse, words it must let through.
 FIGURES = ["had 1.4x the median % viewed", "were watched 50 % of the way", "kept 90% at 3 s", "lost 10 pts", "had 1.4× the others", "got 1,234 views",
            "got 5 likes", "brought 12 new followers", "reached 900 accounts", "had 12 saves", "took views from 900 to 400", "won 12 subscribers",
            "came with followers: 12", "had a median of 50", "brought 3 sign-ups", "got 2K views"]
-AS_A_WHOLE = ["are few because our channel is too small", "say little on a young channel", "came in the week views fell", "came as new subscribers dropped sharply",
+AS_A_WHOLE = ["are few because the channel is too small", "say little on a young channel", "came in the week views fell", "came as new subscribers dropped sharply",
               "came while followers are growing slowly", "came before reach went down on Instagram", "hide that the account is struggling",
               "are on a new account", "got hardly any views", "show that YouTube as a whole is doing badly", "came while Instagram is still slow"]
 IN_WORDS = ["are the best performing ones", "were watched further through than the others", "kept more viewers at 3 s", "lost the most viewers at 3 to 6 s",
