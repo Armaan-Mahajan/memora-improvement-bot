@@ -12,6 +12,15 @@ runbook, kit, FORMAT/KIT rules or accuracy contract; change a bot's topics in an
 `drop`; look at other channels' videos in any other way than stage 10's SELECTs (no browser, no web search, no downloads),
 or work anything out from their numbers; commit anything except the files stages 9 and 10 list.
 
+**The repositories are public, so nothing in them says how we're doing** (Armaan, 2026-12-25): not `feedback.md`, not the
+log, not a topic, not a commit message.
+
+- No figures: views, subscribers, followers, likes, how much people watched, medians, "1.4 times the others".
+- Nothing about how YouTube or Instagram as a whole is doing, such as falling, slow, new or small.
+- Comparing our own posts in words is fine: "the best performing shape", "the worst hook of the four".
+
+Figures and trends go in the report and in `summary.txt` (stage 8), which only Armaan sees.
+
 Work in `~/improve-run`. `D` is today's date in IST: `D=$(TZ=Asia/Kolkata date +%F)`.
 
 ## 0. Repositories
@@ -124,9 +133,7 @@ be about that bot's reels and say what to do differently, concretely:
   name the line or scene and the seconds. Prefer the biggest, best-supported effects. No line beats no evidence.
 - **Specific:** "Open on the moving picture before saying the question: the 3 teaching posts that did kept more viewers
   at 3 s" works; "make better hooks" doesn't. Name the shape, line type or scene kind it applies to.
-- **No YouTube figures** (percentages, multiples, points, views, likes): these files are public, and YouTube wants our
-  combined numbers seen only by the channel's owner. Say which way it went and over how many posts. The figures go in the
-  report.
+- **In words, not figures** (top of this page): say which posts did best or worst, and over how many posts.
 - **The rules win.** Never write a line that pushes towards clickbait, a claim the post doesn't show, anything less
   accurate, anything about a real person, or anything the bot's FORMAT.md / KIT.md forbids, whatever the numbers say.
   Report the clash instead. Never touch topics, voices, the music, posting times or the kit's look: those aren't the
@@ -139,8 +146,9 @@ be about that bot's reels and say what to do differently, concretely:
 python3 ~/ib/improve.py check --date $D --repos ~/ob,~/tb,~/ib
 ```
 
-It holds both files to the 20-line limit, the evidence tags and the phase's limits against their last commit. Fix
-until it passes. Never commit past a failing check.
+It holds both files to the 20-line limit, the evidence tags and the phase's limits against their last commit, and it
+looks for figures of ours and for how we're doing as a whole. It only catches the plain cases: the rule at the top of this
+page is yours to keep. Fix until it passes. Never commit past a failing check.
 
 ## 8. Log
 
@@ -154,8 +162,8 @@ Feedback: + <added line, short> … / − <dropped line, short, why> … (per bo
 Waiting on: <anything blocked, e.g. timelines not recorded yet>.
 ```
 
-Conclusions only, and no YouTube figures: no percentages, medians, views, curves or per-post tables (this repository is
-public). The summary below may have them: it goes to the database. `research.py` adds its own lines at the end (stage 10).
+Conclusions only: no figures, no per-post tables, and nothing about how we're doing as a whole (top of this page). The
+summary below may have them: it goes to the database. `research.py` adds its own lines at the end (stage 10).
 
 Then the row the Sunday growth report reads. Write `~/improve-run/summary.txt`: three to six plain sentences for Armaan
 (run and phase, posts read, what changed and the one finding that matters most, anything waiting on Armaan), 1500
@@ -170,9 +178,11 @@ and say so in the report.
 
 ## 9. Commit and push
 
-Only these files, each to `main`:
+Only these files, each to `main`, with these messages. The check comes first and reads the log too: if it fails, nothing is
+committed.
 
 ```bash
+python3 ~/ib/improve.py check --date $D --repos ~/ob,~/tb,~/ib || exit 1
 cd ~/ob && git add reels/steering.json reels/feedback.md && git diff --cached --quiet || git commit -qm "Steering from memora-improvement-bot, $D"
 cd ~/tb && git add steering.json feedback.md && git diff --cached --quiet || git commit -qm "Steering from memora-improvement-bot, $D"
 cd ~/ib && git add log/$D.md && git commit -qm "Weekly run $D"
@@ -229,9 +239,10 @@ finish.
    python3 ~/ib/research.py add --date $D --repos ~/ob,~/tb,~/ib
    ```
 
-7. **Commit and push.**
+7. **Commit and push**, after the same check.
 
    ```bash
+   python3 ~/ib/improve.py check --date $D --repos ~/ob,~/tb,~/ib || exit 1
    cd ~/ob && git add topics.json && git diff --cached --quiet || git commit -qm "Topics from popular videos, $D"
    cd ~/tb && git add topics.json && git diff --cached --quiet || git commit -qm "Topics from popular videos, $D"
    cd ~/ib && git add log/$D.md && git commit -qm "Weekly run $D: topics from popular videos"

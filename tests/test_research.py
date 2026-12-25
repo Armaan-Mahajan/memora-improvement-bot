@@ -115,6 +115,12 @@ def test_armaan_can_switch_it_off_and_on(week):
     assert week.look("2027-01-10").startswith("select"); week.suggest(date="2027-01-03")
 
 
+@pytest.mark.parametrize("why", ["views fell anyway", "it brought us 12 subscribers", "our channel is too small for it"])
+def test_the_reason_for_stopping_is_public_too(week, why):
+    r = research("stop", "--date", D, "--repos", repos(week.R), "--why", why, ok=False)
+    assert r.returncode == 1 and "is public" in r.stdout and nothing_changed(week)
+
+
 # ── the list ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_list_names_each_topic_and_the_videos_it_comes_from(week):
     out = week.suggest().stdout

@@ -30,7 +30,7 @@ suggestions.json: [{"bot": "teaching" | "outreach",
 """
 import argparse, datetime as dt, glob, json, os, re, sys, unicodedata
 
-from improve import CFG, IST, day, load, repos
+from improve import CFG, IST, day, load, public_problems, repos
 
 C = CFG["research"]
 NAME = {"teaching": "learning bot", "outreach": "outreach bot"}
@@ -107,6 +107,7 @@ def cmd_look(a):
 def cmd_switch(a):
     R = repos(a.repos); need_log(R, a.date)
     line = ON if a.cmd == "start" else OFF + re.sub(r"\s+", " ", a.why).strip().rstrip(".") + "."
+    if p := public_problems(line): fail(*p)
     write(log_path(R, a.date), read(log_path(R, a.date)).rstrip("\n") + "\n" + line + "\n")
     print(line)
 

@@ -22,7 +22,7 @@ Like the other two, it posts nothing and never touches the real accounts. It rea
 Runs every Sunday at 16:40 IST; the first run with numbers was 20 December 2026. YouTube only so far. The SQL files it
 needs (below) are applied.
 
-**The first weeks change little, on purpose.** A young channel's numbers are noisy, so the bot ramps up by run count
+**The first weeks change little, on purpose.** A few weeks of numbers are noisy, so the bot ramps up by run count
 (`config.json` "phases"), and `improve.py` enforces it:
 
 | runs | phase | assignment weights | new feedback lines per bot |
@@ -60,7 +60,7 @@ A scheduled cloud routine, once a week, with all three repositories attached:
    viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
    videos by the title recorded when the post was approved, so posting by hand needs no extra step.
 2. **Compare fairly.** One number ranks the posts: YouTube's average percentage viewed, as YouTube gives it, next to the
-   bot's own median. A new channel's raw view counts are mostly noise. Views, likes, comments, shares and new subscribers
+   bot's own median. Raw view counts are mostly noise. Views, likes, comments, shares and new subscribers
    are listed beside it and never mixed in: YouTube's rules for its API bar new scores made from its numbers
    ([Developer Policies](https://developers.google.com/youtube/terms/developer-policies), III.E) unless you apply for
    [extra terms](https://developers.google.com/youtube/terms/derived-metrics-policy). Posts are compared at the same age
@@ -69,7 +69,7 @@ A scheduled cloud routine, once a week, with all three repositories attached:
    video whatever its shape, so only posts up to 45 s count, and longer ones are listed on their own.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** Each bot knows exactly when every voice line was spoken, so a dip in the retention curve points
-     at a specific line or scene ("line 3 lost 28 % of viewers in two seconds"). This works from the very first post.
+     at a specific line or scene ("line 3 lost the most viewers"). This works from the very first post.
    - **Patterns.** Every post records its type, shape, voice, subject, hook, length and delivery tags. A pattern only
      counts with at least three posts on each side, and only the last 120 days count.
 4. **Steer.** Edit each bot's assignment weights and rewrite its `feedback.md`, then commit both to that bot's `main`,
@@ -79,8 +79,8 @@ A scheduled cloud routine, once a week, with all three repositories attached:
 
 ## The weekly look at popular videos
 
-Our channel is too small for its own numbers to say much about topics, so every run also looks at what other people's short
-videos are popular with.
+Our own numbers only cover topics we've already made, so every run also looks at what other people's short videos are
+popular with.
 
 - **The bot looks.** It asks YouTube for the most viewed short videos of the last 30 days on 15 searches (`config.json`),
   such as "math explained", "physics simulation" and "why does ice", and reads the titles and descriptions.
@@ -114,11 +114,13 @@ memora-outreach-bot, `docs/superpowers/specs/2026-12-23-niche-research-design.md
   Voices, subject and tier balance aren't steered at all, and topics only by the weekly look at popular videos.
 - **Performance never outranks the content rules.** No clickbait, no claims the post doesn't show, minor-safe, accurate.
   If the numbers favour something the rules forbid, the rules win and the report says so.
-- **No YouTube numbers in git.** These repositories are public, and YouTube lets us combine our own channel's numbers only
-  if nobody but the channel's owner sees the result (Developer Policies, III.E). So retention curves, per-post numbers and
-  medians are read through Supabase and stored there (`post_performance`, `improvement_runs`), never committed. The
-  repositories only hold the conclusions: which way something went, and over how many posts. `improve.py check` refuses a
-  `feedback.md` line with a YouTube figure in it. The figures go in the report to Armaan.
+- **Nothing in git says how we're doing** (Armaan, 25 December 2026). These repositories are public. So no figures (views,
+  subscribers, followers, likes, how much people watched, medians), and nothing about how YouTube or Instagram as a whole is
+  doing, in any file or commit message. Comparing our own posts in words is fine: "the best performing shape", "the worst
+  hook of the four". Figures and trends go to Armaan in the report and stay in the private database (`post_performance`,
+  `improvement_runs`). `improve.py check` looks for them in `feedback.md` and the log, and nothing is committed until it
+  passes. YouTube's rules ask for much the same: only the channel's owner may see its numbers combined (Developer Policies,
+  III.E).
 - **The keys never leave the database.** It reads YouTube only through Supabase functions, never reads or prints the
   Vault secrets, and never sets up an OAuth flow of its own.
 

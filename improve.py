@@ -23,7 +23,9 @@ connector (execute_sql on dtyiuknezuzqohdxicbg) and saves each result as JSON fo
                                             limits; --write puts them in both bots' steering.json
   improve.py check    --date D --repos OUT,TEACH,IMPROVE
                                             both bots' feedback.md and steering.json against their last commit and the
-                                            phase limits; exit 1 on any problem (RUNBOOK.md: fix, never commit past it)
+                                            phase limits, and the public files for figures of ours or how we're doing as a
+                                            whole (feedback.md, log/D.md once it's there); exit 1 on any problem
+                                            (RUNBOOK.md: fix, never commit past it)
   improve.py phase    --repos OUT,TEACH,IMPROVE
                                             which phase this run is in, from the number of earlier runs in log/
 
@@ -46,8 +48,26 @@ CFG = json.load(open(os.path.join(HERE, "config.json")))
 PT, IST = ZoneInfo("America/Los_Angeles"), ZoneInfo("Asia/Kolkata")
 TAG = re.compile(r"\[([^\[\]\n]{1,40})\]")
 EVIDENCE = re.compile(r"\[n=(\d+);\s*(\d{4}-\d{2}-\d{2})\]\s*$")
-# a YouTube figure: a percentage, a multiple, points of audience, a count. These files are public (README "Rules it works under").
-FIGURE = re.compile(r"\d[\d.,]*\s?(?:%|×|pts\b|views?\b|likes?\b|shares?\b|comments?\b|subscribers?\b)|\d\.\d+x\b", re.I)
+# The repositories are public (README "Rules it works under"): no figure of ours goes into them (a percentage, a multiple, a count of
+# views, followers …), nor how the channel or the account as a whole is doing. Seconds and numbers of posts are fine.
+COUNT = r"(?:views?|viewers?|likes?|shares?|saves?|comments?|subscribers?|subs|followers?|accounts?|users?|sign-?ups?|impressions?)"
+FIGURE = re.compile(rf"\d[\d.,]*\s?(?:[km]\s)?(?:(?:new|more|fewer|registered)\s)?(?:%|×|pts\b|{COUNT}\b)|\d\.\d+x\b"
+                    rf"|\b(?:{COUNT}|reach|retention|median|watch time)(?:\s?[:=]|\s(?:is|are|was|were|at|of|from|to|by|now|only|about|fell|rose|went|dropped|grew)\b)+"
+                    r"\s?[~≈]?\d[\d.,]*(?![\d.,]*(?:\s?(?:to|-|–)\s?[\d.,]+)?\s?s\b)", re.I)
+OVERALL = re.compile(r"\b(?:small|tiny|young|new|little)\s(?:youtube\s|instagram\s)?(?:channel|account)\b|\b(?:small|tiny|young)\s(?:audience|following)\b"
+                     r"|\b(?:channel|account)\s(?:is|was|isn't)\s(?:\w+\s){0,2}(?:small|tiny|young|new)\b"
+                     r"|\b(?:channel|account|views|subscribers|subs|followers|reach(?=\s(?:is|was|has|went|fell|dropped|rose|grew)\b)|impressions|engagement|watch time)\b"
+                     r"[^.;:\n]{0,40}\b(?:fell|falling|down|drop(?:s|ped|ping)?|declin\w+|slump\w*|shr[aiu]nk\w*|halv\w+|stall\w*|stuck|flat|low|lower|weak\w*"
+                     r"|poor\w*|bad|badly|worse|slow\w*|struggl\w+|rose|rising|grew|grow\w*|doubl\w+|tripl\w+)\b"
+                     r"|\b(?:few|hardly any|barely any|almost no|low)\s(?:views|viewers|subscribers|followers|likes)\b"
+                     r"|\b(?:youtube|instagram|yt|ig)\s(?:as a whole|overall|(?:is|was)\s(?:\w+\s){0,2}(?:slow|weak|bad|badly|poorly|flat|struggling|growing))\b", re.I)
+
+
+def public_problems(text):
+    """what may not stand in a public file: a figure of ours, or how the channel or the account as a whole is doing. A net for the
+    plain cases; the rule itself is the runbook's"""
+    found = (("a figure", FIGURE), ("how the channel or the account as a whole is doing", OVERALL))
+    return [f"{what} (“{m[0].strip()}”), but this repository is public: that belongs in the report" for what, rx in found if (m := rx.search(text))]
 
 
 def load(p, default=None):
@@ -505,8 +525,7 @@ def feedback_problems(text, old, ph, date):
         if int(m.group(1)) < CFG["min_posts"] and not re.search(r"\b(lines?|scenes?)\b|\d\s?s\b", l[:m.start()]):
             bad.append(f"n={m.group(1)} is fewer than {CFG['min_posts']} posts: only a line- or scene-level retention note may rest on fewer: {l[:60]}")
         if not re.search(r"\d", l[:m.start()]): bad.append(f"no number behind it (over how many posts, or which line and seconds): {l[:60]}")
-        if f := FIGURE.search(l[:m.start()]):
-            bad.append(f"a YouTube figure ({f.group(0)}) in a public file: say which way it went, and put the figure in the report: {l[:60]}")
+        bad += [f"{p}: {l[:60]}" for p in public_problems(l[:m.start()])]
     return bad
 
 
@@ -533,9 +552,13 @@ def cmd_check(a):
                     bad.append(f"{bot} {d} {name} = {w:g}: this run ({ph['name']}) keeps weights in {ph['weight_min']:g}–{ph['weight_max']:g}")
                 if abs(w - w0) > ph["step"] + 1e-9:
                     bad.append(f"{bot} {d} {name}: {w0:g} → {w:g} moves more than {ph['step']:g} in one run ({ph['name']})")
+    log = os.path.join("log", f"{a.date}.md"); there = os.path.exists(os.path.join(R["improve"], log))
+    if there:                            # but not research.py's numbered rows: a topic's own numbers aren't ours, and it checks them itself
+        bad += [f"{log}: {p}: {l[:60]}" for l in open(os.path.join(R["improve"], log), encoding="utf-8").read().splitlines()
+                if not re.match(r"\d+\. \{", l) for p in public_problems(l)]
     print(f"run {n}, phase {ph['name']}: {ph['why']}")
     if bad: print("NOT READY TO COMMIT"); [print("  - " + b) for b in bad]; sys.exit(1)
-    print("feedback.md and steering.json ok in both bots")
+    print("feedback.md and steering.json ok in both bots" + f", and so is {log}" * there)
 
 
 def q(v):

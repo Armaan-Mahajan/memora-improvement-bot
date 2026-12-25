@@ -1,5 +1,5 @@
 """End-to-end checks of improve.py on made-up data: python3 -m pytest -q tests/  (no network, no Supabase)."""
-import json, os, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys, textwrap
 
 import pytest
 
@@ -136,15 +136,80 @@ def test_feedback_rules(world):
     assert "21 lines" in run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False).stdout
 
 
-@pytest.mark.parametrize("figure", ["had 1.4x the median % viewed", "were watched 63 % of the way", "kept 81% at 3 s", "lost 12 pts",
-                                    "had 1.4× the others", "got 1,107 views", "got 26 likes"])
-def test_no_youtube_figures_in_the_public_files(world, figure):
-    """The repositories are public, and YouTube wants combined channel numbers seen by the channel's owner only (Developer
-    Policies III.E): the line says which way it went and over how many posts, the figures go in the report."""
+LOG = """# 2027-01-17 — run 1, phase settle
+Data: 39 posts (25 teaching, 14 outreach), 38 matched, 15 windows read (11 new this week). Unmatched: teaching:2026-12-08:1.
+Weights: outreach shape puzzle: 1 → 1.1 (3 posts).
+Feedback: teaching: + open on the moving picture (3 posts) / − name the shape first (the newer posts contradict it). Outreach: too early for a pattern.
+Waiting on: two outreach Shorts that YouTube Analytics hasn't processed yet.
+Topic research: 1 suggestion, from YouTube's most viewed short videos of the last 30 days.
+1. {"bot": "teaching", "topic": {"slug": "bounce", "claim": "each bounce is 64% as high; 3 views of the ball, 1.5x slower"}, "theirs": "as a small channel's slow reveal"}
+Topics added: bounce (learning bot).
+"""
+FIGURES = ["had 1.4x the median % viewed", "were watched 50 % of the way", "kept 90% at 3 s", "lost 10 pts", "had 1.4× the others", "got 1,234 views",
+           "got 5 likes", "brought 12 new followers", "reached 900 accounts", "had 12 saves", "took views from 900 to 400", "won 12 subscribers",
+           "came with followers: 12", "had a median of 50", "brought 3 sign-ups", "got 2K views"]
+AS_A_WHOLE = ["are few because our channel is too small", "say little on a young channel", "came in the week views fell", "came as new subscribers dropped sharply",
+              "came while followers are growing slowly", "came before reach went down on Instagram", "hide that the account is struggling",
+              "are on a new account", "got hardly any views", "show that YouTube as a whole is doing badly", "came while Instagram is still slow"]
+IN_WORDS = ["are the best performing ones", "were watched further through than the others", "kept more viewers at 3 s", "lost the most viewers at 3 to 6 s",
+            "have the worst hook", "reach the payoff sooner than the slow builds", "were the channel's new reels", "show the audience a small cube first"]
+
+
+def check(R, ok=True): return run("check", "--date", "2027-01-17", "--repos", repos(R), ok=ok)
+def say(path, text): open(path, "w", encoding="utf-8").write(text)
+def feedback(R): return os.path.join(R["teaching"], "feedback.md")
+def log(R): return os.path.join(R["improve"], "log", "2027-01-17.md")
+
+
+@pytest.mark.parametrize("said", FIGURES + AS_A_WHOLE)
+def test_how_we_are_doing_stays_out_of_the_public_files(world, said):
+    """The repositories are public: no figure of ours goes into them, nor how the channel or the account as a whole is doing
+    (Armaan, 2026-12-25). Both go in the report. YouTube's rules want combined numbers seen by the owner only, too."""
     R, W = world
-    open(os.path.join(R["teaching"], "feedback.md"), "w").write(f"{HEAD}\n- Open on the picture: the 3 posts that did {figure}. [n=3; 2027-01-17]\n")
-    r = run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False)
-    assert r.returncode == 1 and "YouTube figure" in r.stdout
+    say(feedback(R), f"{HEAD}\n- Open on the picture: the 3 posts that did {said}. [n=3; 2027-01-17]\n")
+    r = check(R, ok=False); assert r.returncode == 1 and "feedback.md: " in r.stdout and "is public" in r.stdout
+    say(feedback(R), HEAD + "\n"); say(log(R), LOG.replace("(the newer posts contradict it)", f"(the 3 posts that did {said})"))
+    r = check(R, ok=False); assert r.returncode == 1 and "log/2027-01-17.md: " in r.stdout and "is public" in r.stdout
+
+
+@pytest.mark.parametrize("said", IN_WORDS)
+def test_our_own_posts_can_be_compared_in_words(world, said):
+    R, W = world
+    say(feedback(R), f"{HEAD}\n- Open on the picture: the 3 posts that did {said}. [n=3; 2027-01-17]\n")
+    say(log(R), LOG.replace("(the newer posts contradict it)", f"(the 3 posts that did {said})")); check(R)
+
+
+def test_a_topics_own_numbers_are_not_ours(world):
+    """research.py's rows are about maths and other people's videos, and it checks them itself"""
+    R, W = world; say(log(R), LOG)
+    assert "log/2027-01-17.md" in check(R).stdout
+
+
+def test_only_this_runs_log_is_checked(world):
+    R, W = world; say(os.path.join(R["improve"], "log", "2027-01-10.md"), "got 1,234 views\n"); check(R)
+
+
+def commit_blocks():
+    text = open(os.path.join(ROOT, "RUNBOOK.md"), encoding="utf-8").read()
+    return [textwrap.dedent(b) for b in re.findall(r"^ *```bash\n(.*?)^ *```", text, re.S | re.M) if "git commit" in b]
+
+
+@pytest.mark.parametrize("n", [0, 1])
+def test_nothing_is_committed_past_a_failing_check(world, tmp_path, n):
+    """both of the runbook's commit blocks, as they stand there, run on copies with remotes of their own"""
+    R, W = world; home = tmp_path / "home"; home.mkdir()
+    for short, k in (("ob", "outreach"), ("tb", "teaching"), ("ib", "improve")):
+        git(R[k], "branch", "-M", "main"); git(R[k], "init", "-q", "--bare", str(tmp_path / f"{short}.git")); git(R[k], "remote", "add", "origin", str(tmp_path / f"{short}.git"))
+        for key in ("user.name", "user.email"): git(R[k], "config", key, "t@t")
+        git(R[k], "push", "-q", "origin", "main"); os.symlink(R[k], home / short)
+        say(os.path.join(R[k], "topics.json"), "{}"); git(R[k], "add", "-A"); git(R[k], "commit", "-q", "-m", "topics")
+    for f in ("improve.py", "config.json"): shutil.copy(os.path.join(ROOT, f), R["improve"])
+    pushed = lambda: subprocess.run(["git", "--git-dir", str(tmp_path / "ib.git"), "ls-tree", "-r", "--name-only", "main"], capture_output=True, text=True).stdout
+    go = lambda: subprocess.run(["bash", "-c", "D=2027-01-17\n" + commit_blocks()[n]], env=os.environ | {"HOME": str(home)}, capture_output=True, text=True)
+    say(log(R), LOG + "Views fell this week.\n"); r = go()
+    assert r.returncode != 0 and "NOT READY TO COMMIT" in r.stdout and "log/" not in pushed()
+    say(log(R), LOG); r = go()
+    assert r.returncode == 0 and "log/2027-01-17.md" in pushed(), r.stdout + r.stderr
 
 
 def test_a_steering_change_keeps_its_figures_apart(world):
