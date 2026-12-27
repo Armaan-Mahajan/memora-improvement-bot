@@ -1,5 +1,5 @@
 """End-to-end checks of improve.py on made-up data: python3 -m pytest -q tests/  (no network, no Supabase)."""
-import json, os, re, shutil, subprocess, sys, textwrap
+import datetime as dt, json, os, re, shutil, subprocess, sys, textwrap
 
 import pytest
 
@@ -7,7 +7,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMPROVE = os.path.join(ROOT, "improve.py")
 HEAD = "# Feedback from memora-improvement-bot: measured adjustments, rewritten weekly. 20 lines at most, this one included."
 SHAPES = ["puzzle", "build-up", "wrong-guess", "picture-first", "backwards"]
-NAMES = {"outreach": {"type": ["course", "quiz", "flashcards"], "shape": SHAPES}, "teaching": {"shape": SHAPES}}   # as in each bot's steering.json
+TRACKS = ["Orbit", "Eclipse", "Monolith", "Rockets", "Daybreak"]
+NAMES = {"feature": ["course", "quiz", "flashcards"], "shape": SHAPES, "track": TRACKS}        # as in the bot's steering.json
+STEERING, FEEDBACK = "reels/steering.json", "reels/feedback.md"
+SINCE = json.load(open(os.path.join(ROOT, "config.json")))["format_since"]["outreach"]         # the day the new reels started
 
 
 def run(*args, ok=True):
@@ -19,22 +22,23 @@ def run(*args, ok=True):
 def git(repo, *args): subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True)
 
 
-def places(root): return {k: str(root / k) for k in ("outreach", "teaching", "improve")}, str(root / "work")
+def places(root): return {k: str(root / k) for k in ("outreach", "improve")}, str(root / "work")
+def on(i, first=SINCE): return (dt.date.fromisoformat(first) + dt.timedelta(days=i)).isoformat()
 
 
 @pytest.fixture
 def world(world_once, tmp_path):
-    """Three tiny git repos laid out like the real ones, and 8 teaching + 8 outreach posts with Shorts: a copy for each test."""
+    """Two tiny git repos laid out like the real ones, 8 reels of the bot's (a day each since the change of format) and 8 Shorts of the
+    retired learning bot from before it: a copy for each test."""
     shutil.copytree(world_once, tmp_path / "w"); return places(tmp_path / "w")
 
 
 @pytest.fixture(scope="session")
 def world_once(tmp_path_factory):
     root = tmp_path_factory.mktemp("world"); R, W = places(root)
-    for k, (steer, fb) in {"outreach": ("reels/steering.json", "reels/feedback.md"), "teaching": ("steering.json", "feedback.md")}.items():
-        os.makedirs(os.path.dirname(os.path.join(R[k], steer)), exist_ok=True)
-        json.dump({"weights": {d: {n: 1 for n in names} for d, names in NAMES[k].items()}}, open(os.path.join(R[k], steer), "w"))
-        open(os.path.join(R[k], fb), "w").write(HEAD + "\n")
+    os.makedirs(os.path.join(R["outreach"], "reels"))
+    json.dump({"weights": {d: {n: 1 for n in names} for d, names in NAMES.items()}}, open(os.path.join(R["outreach"], STEERING), "w"))
+    open(os.path.join(R["outreach"], FEEDBACK), "w").write(HEAD + "\n")
     os.makedirs(os.path.join(R["improve"], "log"))
     for r in R.values():
         git(r, "init", "-q"); git(r, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "0")
@@ -44,16 +48,15 @@ def world_once(tmp_path_factory):
     shapes = ["puzzle", "puzzle", "puzzle", "build-up", "build-up", "build-up", "wrong-guess", "wrong-guess"]
     for i in range(8):
         for bot in ("teaching", "outreach"):
-            rd = f"2026-12-{15 + i:02d}"; vid = f"{bot[0]}vid{i:07d}x"
+            old = bot == "teaching"; rd = on(i, "2026-12-15") if old else on(i); vid = f"{bot[0]}vid{i:07d}x"
             title = f"{bot} post {i} about things #shorts #memora"
-            lines = [{"at": 0.3, "dur": 2.0, "text": "Hook line.", "tags": ["deadpan"] if i % 2 else []},
-                     {"at": 2.5, "dur": 3.0, "text": "Middle line.", "tags": []},
-                     {"at": 6.0, "dur": 2.0, "text": "Boring line.", "tags": []},
-                     {"at": 8.5, "dur": 3.0, "text": "Payoff.", "tags": []}]
-            posts.append({"bot": bot, "run_date": rd, "post_no": 1, "slug": f"s{i}", "hook": "Your notes are lying to you",
-                          "shape": shapes[i] if bot == "outreach" else "puzzle", "reel_type": "agent" if bot == "outreach" else None,
-                          "voice": "Lucan Rock", "seconds": 12, "platforms": {"youtube": {"title": title.replace("#memora", "#MEMORA") if i == 3 else title}},
-                          "timeline": {"seconds": 12, "lines": lines}})
+            lines = [{"id": "hook", "at": 0.3, "dur": 2.0, "text": "Your notes are lying to you."}, {"id": "b", "at": 2.5, "dur": 3.0, "text": "Middle line."},
+                     {"id": "c", "at": 6.0, "dur": 2.0, "text": "Boring line."}, {"id": "end", "at": 8.5, "dur": 3.0, "text": "Payoff."}]
+            kind = "app" if i % 2 else "line"                           # as reels/plan/run.py in memora-outreach-bot records a reel
+            new = {"kind": kind, "feature": ["course", "quiz", "flashcards"][i // 2 % 3] if kind == "app" else None, "shape": shapes[i], "track": TRACKS[i % 5], "tone": "curious",
+                   "seconds": 12, "lines": lines, "scenes": [{"id": "s1", "place": "desk", "from": 0, "to": 6}, {"id": "s2", "place": "bay", "from": 6, "to": 12}]}
+            posts.append({"bot": bot, "run_date": rd, "post_no": 1, "slug": f"s{i}", "hook": "Lying notes", "shape": "puzzle" if old else shapes[i], "seconds": 12,
+                          "platforms": {"youtube": {"title": title.replace("#memora", "#MEMORA") if i == 3 else title}}, "timeline": {"seconds": 12, "lines": lines} if old else new})
             uploads.append({"video": vid, "title": title, "published": f"{rd}T14:00:00Z", "duration": "PT12S", "privacy": "public"})
             good = shapes[i] == "puzzle"
             curve = [[x / 100, 1.0 - 0.3 * (x / 100) - (0.2 if x / 100 > 6.5 / 12 and i == 7 else 0)] for x in range(1, 101)]
@@ -66,7 +69,7 @@ def world_once(tmp_path_factory):
     return root
 
 
-def repos(R): return ",".join(R[k] for k in ("outreach", "teaching", "improve"))
+def repos(R): return ",".join(R[k] for k in ("outreach", "improve"))
 
 
 def test_todo_matches_and_batches(world):
@@ -77,7 +80,8 @@ def test_todo_matches_and_batches(world):
     calls = r.stdout.strip().splitlines()
     assert all(c.startswith("select public.youtube_video_stats(array[") for c in calls)
     assert sum(c.endswith(", 7, 3);") for c in calls) == 2            # 16 seven-day windows, 10 to a call
-    assert sum(c.endswith(", 28, 3);") for c in calls) == 1           # 28-day windows: only Dec 15-18 are past the lag
+    assert sum(c.endswith(", 28, 3);") for c in calls) == 1           # 28-day windows: only Dec 15-18 are past the lag, and the
+                                                                      # retired bot's Shorts are read until theirs are complete
 
 
 def test_perf_sql_is_numbers_only(world):
@@ -95,7 +99,8 @@ def test_analyze_steer_and_phase_ramp(world):
     A = json.load(open(f"{W}/analysis.json"))
     pats = A["bots"]["outreach"]["patterns"]["shape"]
     assert pats["puzzle"] == {"n": 3, "median_view_pct": 90.0} and pats["build-up"] == {"n": 3, "median_view_pct": 60.0}
-    late = [p for p in A["bots"]["outreach"]["per_post"] if p["key"].endswith("2026-12-22:1")][0]["retention"]["lines"]
+    assert {k: v["n"] for k, v in A["bots"]["outreach"]["patterns"]["kind"].items()} == {"app": 4, "line": 4}      # compared, never steered
+    late = [p for p in A["bots"]["outreach"]["per_post"] if p["key"].endswith(f"{on(7)}:1")][0]["retention"]["lines"]
     assert [l["n"] for l in late if l["flag"]] == [3]                 # the drop sits in line 3 ("Boring line.")
 
     # run 1 (settle): nothing moves
@@ -111,7 +116,7 @@ def test_analyze_steer_and_phase_ramp(world):
     run("check", "--date", "2027-01-31", "--repos", repos(R))
 
     # a hand edit past the phase limits is caught
-    p = os.path.join(R["outreach"], "reels/steering.json"); doc = json.load(open(p))
+    p = os.path.join(R["outreach"], STEERING); doc = json.load(open(p))
     doc["weights"]["shape"]["puzzle"] = 1.5; json.dump(doc, open(p, "w"))
     r = run("check", "--date", "2027-01-31", "--repos", repos(R), ok=False)
     assert r.returncode == 1 and "moves more than 0.1" in r.stdout and "keeps weights in 0.85–1.2" in r.stdout
@@ -119,7 +124,7 @@ def test_analyze_steer_and_phase_ramp(world):
 
 def test_feedback_rules(world):
     R, W = world
-    fb = os.path.join(R["teaching"], "feedback.md")
+    fb = feedback(R)
     good = "- Open on the moving picture, not the question: the 3 posts that did were watched further through. [n=3; 2027-01-17]"
     single = "- Line 3 of brachistochrone (4 to 6 s) lost viewers fastest: cut setup lines under 3 s. [n=1; 2027-01-17]"
     open(fb, "w").write("\n".join([HEAD, good, single]) + "\n")
@@ -158,7 +163,7 @@ IN_WORDS = ["are the best performing ones", "were watched further through than t
 
 def check(R, ok=True): return run("check", "--date", "2027-01-17", "--repos", repos(R), ok=ok)
 def say(path, text): open(path, "w", encoding="utf-8").write(text)
-def feedback(R): return os.path.join(R["teaching"], "feedback.md")
+def feedback(R): return os.path.join(R["outreach"], FEEDBACK)
 def log(R): return os.path.join(R["improve"], "log", "2027-01-17.md")
 
 
@@ -199,7 +204,7 @@ def commit_blocks():
 def test_nothing_is_committed_past_a_failing_check(world, tmp_path, n):
     """both of the runbook's commit blocks, as they stand there, run on copies with remotes of their own"""
     R, W = world; home = tmp_path / "home"; home.mkdir()
-    for short, k in (("ob", "outreach"), ("tb", "teaching"), ("ib", "improve")):
+    for short, k in (("ob", "outreach"), ("ib", "improve")):
         git(R[k], "branch", "-M", "main"); git(R[k], "init", "-q", "--bare", str(tmp_path / f"{short}.git")); git(R[k], "remote", "add", "origin", str(tmp_path / f"{short}.git"))
         for key in ("user.name", "user.email"): git(R[k], "config", key, "t@t")
         git(R[k], "push", "-q", "origin", "main"); os.symlink(R[k], home / short)
@@ -219,7 +224,7 @@ def test_a_steering_change_keeps_its_figures_apart(world):
     analyze(R, W)
     for d in ("2027-01-17", "2027-01-24"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
     out = json.loads(run("steer", "--date", "2027-01-31", "--work", W, "--repos", repos(R)).stdout)
-    assert out["bots"]["outreach"]["changes"][-1] == {"change": "shape puzzle: 1 → 1.1", "posts": 3, "median_view_pct": 90.0, "bot_median_view_pct": 60.0}
+    assert {"change": "shape puzzle: 1 → 1.1", "posts": 3, "median_view_pct": 90.0, "median_of_all": 60.0} in out["bots"]["outreach"]["changes"]
 
 
 def test_stored_match_survives_a_rename(world):
@@ -227,12 +232,12 @@ def test_stored_match_survives_a_rename(world):
     up = json.load(open(f"{W}/uploads.json"))
     for v in up[0]["youtube_uploads"]["videos"]: v["title"] = "renamed " + v["video"]
     json.dump(up, open(f"{W}/uploads.json", "w"))
-    perf = [{"bot": "outreach", "run_date": "2026-12-15", "post_no": 1, "platform": "youtube", "media_id": "ovid0000000x",
-             "published_at": "2026-12-15T14:00:00Z", "window_days": 7, "views": "200"}]
+    perf = [{"bot": "outreach", "run_date": on(0), "post_no": 1, "platform": "youtube", "media_id": "ovid0000000x",
+             "published_at": f"{on(0)}T14:00:00Z", "window_days": 7, "views": "200"}]
     json.dump(perf, open(f"{W}/perf.json", "w"))
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--perf", f"{W}/perf.json", "--work", W)
     m = json.load(open(f"{W}/matches.json"))
-    assert list(m["matches"]) == ["outreach:2026-12-15:1"] and m["matches"]["outreach:2026-12-15:1"]["video"] == "ovid0000000x"
+    assert list(m["matches"]) == [f"outreach:{on(0)}:1"] and m["matches"][f"outreach:{on(0)}:1"]["video"] == "ovid0000000x"
     assert len(m["unmatched"]) == 15
 
 
@@ -245,10 +250,10 @@ def test_instagram_is_off_until_built(world):
 
 def test_run_sql_reports_changes(world):
     R, W = world
-    fb = os.path.join(R["teaching"], "feedback.md")
+    fb = feedback(R)
     line = "- Line 3 (4 to 6 s) lost viewers fastest: cut setup lines under 3 s. [n=1; 2027-01-17]"
     open(fb, "w").write(HEAD + "\n" + line + "\n")
-    open(f"{W}/summary.txt", "w").write("Run 1 (settle): 16 posts read; one note for teaching — line 3’s setup.")
+    open(f"{W}/summary.txt", "w").write("Run 1 (settle): 16 posts read; one note — line 3’s setup.")
     sql = run("run-sql", "--date", "2027-01-17", "--work", W, "--repos", repos(R), "--summary", f"{W}/summary.txt").stdout
     assert sql.startswith("insert into public.improvement_runs") and "chr(8217)" in sql and "chr(8212)" in sql
     assert all(" " <= c <= "~" or c == "\n" for c in sql)               # ASCII only, for the trip through execute_sql
@@ -286,12 +291,10 @@ def test_likes_shares_and_views_never_move_the_ranking(world):
     percentage viewed as given, and the rest is only listed."""
     R, W = world
     A, md = analyze(R, W)
-    ranked = lambda md: [l.split(" | ")[0] for l in md.splitlines() if l.startswith(("| outreach:", "| teaching:"))]
+    ranked = lambda md: [l.split(" | ")[0] for l in md.splitlines() if l.startswith("| outreach:")]
     video_stats(W, lambda v, t: t.update(likes=500, shares=300, comments=90, subscribersGained=40, views=9000) if t["averageViewPercentage"] == 60.0 else None)
-    B, md2 = analyze(R, W)
-    for bot in ("outreach", "teaching"):
-        assert A["bots"][bot]["patterns"] == B["bots"][bot]["patterns"] and A["bots"][bot]["median_view_pct"] == B["bots"][bot]["median_view_pct"]
-    assert ranked(md) == ranked(md2) and len(ranked(md)) == 16
+    B, md2 = analyze(R, W); a, b = (x["bots"]["outreach"] for x in (A, B))
+    assert a["patterns"] == b["patterns"] and a["median_view_pct"] == b["median_view_pct"] and ranked(md) == ranked(md2) and len(ranked(md)) == 8
     assert "| 60.0 | 9000 | 500 | 90 | 300 | 40 |" in md2             # as YouTube gives them, next to the percentage
     assert "score" not in md2 and "score" not in json.dumps(B)
 
@@ -308,8 +311,8 @@ def test_longer_posts_are_listed_but_not_compared(world):
     b = A["bots"]["outreach"]
     assert b["posts"] == 8 and b["compared"] == 6 and b["median_view_pct"] == 60.0
     assert b["patterns"]["shape"]["puzzle"] == {"n": 1, "median_view_pct": 90.0}
-    listed = md.split("## outreach")[1].split("Longer posts")[1]
-    assert "| outreach:2026-12-15:1 |" in listed and "| 22.0 |" in listed
+    listed = md.split("## Reels since")[1].split("Longer posts")[1]
+    assert f"| outreach:{on(0)}:1 |" in listed and "| 22.0 |" in listed
     assert [p["compared"] for p in b["per_post"]] == [False, False] + [True] * 6
 
 
@@ -319,59 +322,68 @@ def test_a_post_with_no_length_on_record_uses_the_videos(world):
     for p in posts: p["seconds"] = None; p["timeline"] = None
     json.dump(posts, open(f"{W}/posts.json", "w"))
     st = json.load(open(f"{W}/stats-1.json"))
-    st[0]["youtube_video_stats"]["videos"][0]["duration"] = "PT1M18S"         # teaching, 2026-12-15
+    next(v for v in st[0]["youtube_video_stats"]["videos"] if v["video"] == "ovid0000000x")["duration"] = "PT1M18S"
     json.dump(st, open(f"{W}/stats-1.json", "w"))
     A, _ = analyze(R, W)
-    assert A["bots"]["teaching"]["compared"] == 7 and A["bots"]["outreach"]["compared"] == 8
+    assert A["bots"]["outreach"]["compared"] == 7
 
 
-def test_course_reels_are_stored_as_agent_but_steered_as_course(world):
-    """outreach_reels still calls a course reel "agent" (its constraint has no 'course'); the bot reads it as course."""
-    R, W = world
-    posts = json.load(open(f"{W}/posts.json"))
-    for i, p in enumerate(outreach(posts)): p["reel_type"] = "agent" if i < 3 else "quiz"      # the first three did best
-    json.dump(posts, open(f"{W}/posts.json", "w"))
-    run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
-    run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--work", W)
-    types = json.load(open(f"{W}/analysis.json"))["bots"]["outreach"]["patterns"]["type"]
-    assert types["course"]["n"] == 3 and types["quiz"]["n"] == 5 and "agent" not in types
+def test_only_the_new_reels_are_compared(world):
+    """The format changed completely at the end of December 2026 and the learning bot was retired: what came before is one line
+    to hold the new reels against, never a pattern, a post in the table or evidence for a weight."""
+    R, W = world; posts = json.load(open(f"{W}/posts.json"))
+    outreach(posts)[0]["run_date"] = on(-1); json.dump(posts, open(f"{W}/posts.json", "w"))             # the night before the change
+    A, md = analyze(R, W); b = A["bots"]["outreach"]
+    assert list(A["bots"]) == ["outreach"] and b["since"] == SINCE and b["posts"] == b["compared"] == 7 and b["before"]["posts"] == 9
+    assert "teaching:" not in md and f":{on(-1)}:" not in md and "Before the change of format, both bots: 9 Short(s), median % viewed" in md
+    assert b["patterns"]["shape"]["puzzle"]["n"] == 2 and "tier" not in b["patterns"]
+
+
+def test_what_the_app_made_is_weighed_among_the_app_reels(world):
+    """Only half of the reels show the app. If those did worse as a whole, that says nothing about courses against quizzes."""
+    R, W = world; posts = json.load(open(f"{W}/posts.json"))
+    for i, p in enumerate(outreach(posts)): p["timeline"].update(kind="app" if i < 6 else "line", feature="course" if i < 3 else "quiz" if i < 6 else None)
+    json.dump(posts, open(f"{W}/posts.json", "w")); video_stats(W, lambda v, t: t.update(averageViewPercentage={"0": 50.0, "1": 50.0, "2": 50.0, "3": 40.0, "4": 40.0, "5": 40.0}.get(v[-2], 95.0)))
+    A, _ = analyze(R, W); b = A["bots"]["outreach"]; assert b["median_of"]["feature"] == 45.0 and b["median_of"]["shape"] > 45
     for d in ("2027-01-17", "2027-01-24"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
-    out = json.loads(run("steer", "--date", "2027-01-31", "--work", W, "--repos", repos(R), "--write").stdout)
-    assert out["bots"]["outreach"]["weights"]["type"] == {"course": 1.1, "quiz": 1.0, "flashcards": 1.0}
-    run("check", "--date", "2027-01-31", "--repos", repos(R))
+    w = json.loads(run("steer", "--date", "2027-01-31", "--work", W, "--repos", repos(R), "--write").stdout)["bots"]["outreach"]["weights"]["feature"]
+    assert w["course"] > 1 > w["quiz"] and w["flashcards"] == 1; run("check", "--date", "2027-01-31", "--repos", repos(R))
 
 
-def test_reels_in_the_old_format_do_not_steer(world):
-    """Before 2026-12-15 an outreach reel was an app walkthrough. "quiz" and "flashcards" kept their names when the format
-    changed, so those older reels must not count as evidence for today's types and shapes."""
+def test_the_hooks_are_set_side_by_side(world):
+    """each reel's first line as it's said, by the audience still there at 3 seconds"""
+    R, W = world; posts = json.load(open(f"{W}/posts.json")); outreach(posts)[7]["timeline"]["lines"][0]["text"] = "This one lost them."; json.dump(posts, open(f"{W}/posts.json", "w"))
+    st = json.load(open(f"{W}/stats-1.json")); v = next(v for v in st[0]["youtube_video_stats"]["videos"] if v["video"] == "ovid0000007x")
+    v["retention"] = [{"elapsedVideoTimeRatio": x / 100, "audienceWatchRatio": .4} for x in range(1, 101)]; json.dump(st, open(f"{W}/stats-1.json", "w"))
+    md = analyze(R, W)[1].split("Hooks, by the audience still there at 3 s:")[1].splitlines(); rows = [l for l in md if re.match(r"- \d", l)]
+    assert len(rows) == 8 and '"Your notes are lying to you."' in rows[0] and rows[-1] == f'- 0.4: "This one lost them." (outreach:{on(7)}:1)'
+
+
+def test_a_change_of_format_starts_the_phases_again(world):
+    """the runs before it learned about other videos: with a new format the first weeks change little again"""
     R, W = world
-    posts = json.load(open(f"{W}/posts.json"))
-    for i, p in enumerate(outreach(posts)[:3]): p["run_date"] = f"2026-12-{11 + i}"            # the last day is the 13th
-    json.dump(posts, open(f"{W}/posts.json", "w"))
-    run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
-    run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--work", W)
-    A = json.load(open(f"{W}/analysis.json"))["bots"]["outreach"]
-    assert A["compared"] == 8 and A["patterns"]["type"]["course"]["n"] == 5                     # still in the bot's median
-    assert "puzzle" not in A["patterns"]["shape"]
+    for d in ("2026-12-20", "2026-12-27"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
+    first = json.loads(run("phase", "--repos", repos(R), "--date", "2027-01-03").stdout); assert (first["run"], first["name"]) == (1, "settle")
+    for d in ("2027-01-03", "2027-01-10"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
+    third = json.loads(run("phase", "--repos", repos(R), "--date", "2027-01-17").stdout); assert (third["run"], third["name"]) == (3, "nudge")
 
 
 def test_a_name_the_bot_changes_is_followed(world):
     """The names come from the bot's own steering.json as last committed, so there is no second list here to fall behind."""
     R, W = world
-    p = os.path.join(R["outreach"], "reels/steering.json"); doc = json.load(open(p))
-    doc["weights"]["type"] = {"lesson": 1, "quiz": 1.1}; json.dump(doc, open(p, "w"))
-    git(R["outreach"], "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "new types")
-    run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
-    run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--work", W)
+    p = os.path.join(R["outreach"], STEERING); doc = json.load(open(p))
+    doc["weights"]["feature"] = {"lesson": 1, "quiz": 1.1}; json.dump(doc, open(p, "w"))
+    git(R["outreach"], "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "new names")
+    analyze(R, W)
     for d in ("2027-01-17", "2027-01-24"): open(os.path.join(R["improve"], "log", f"{d}.md"), "w").write("x\n")
     run("steer", "--date", "2027-01-31", "--work", W, "--repos", repos(R), "--write")
-    assert json.load(open(p))["weights"]["type"] == {"lesson": 1.0, "quiz": 1.1}
+    assert json.load(open(p))["weights"]["feature"] == {"lesson": 1.0, "quiz": 1.1}
     run("check", "--date", "2027-01-31", "--repos", repos(R))
 
 
 def test_check_refuses_names_this_run_made_up(world):
     R, W = world
-    p = os.path.join(R["outreach"], "reels/steering.json"); doc = json.load(open(p))
-    doc["weights"]["type"]["lesson"] = 1; json.dump(doc, open(p, "w"))                         # not committed: this run's edit
+    p = os.path.join(R["outreach"], STEERING); doc = json.load(open(p))
+    doc["weights"]["feature"]["lesson"] = 1; json.dump(doc, open(p, "w"))                      # not committed: this run's edit
     r = run("check", "--date", "2027-01-17", "--repos", repos(R), ok=False)
-    assert r.returncode == 1 and "outreach type: unknown names ['lesson']" in r.stdout
+    assert r.returncode == 1 and "outreach feature: unknown names ['lesson']" in r.stdout

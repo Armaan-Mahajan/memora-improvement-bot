@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
-"""The weekly look at popular videos (RUNBOOK.md stage 10): topics doing well on other channels, for our bots to cover in
-their own way.
+"""The weekly look at popular videos (RUNBOOK.md stage 10): topics doing well on other channels, for our bot to cover in its
+own way.
 
 YouTube's search lists last month's most viewed short videos (supabase/youtube_popular.sql). The run reads that list and
-picks up to five topics that suit one of our bots; this script holds them to the rules and puts them into the bots' lists,
-where they're the next ones made (Armaan, 2026-12-25). Only the topic is borrowed, in our own words: no title, channel name
+picks up to five topics that suit our reels; this script holds them to the rules and puts them into the bot's list, where
+they're the next ones made (Armaan, 2026-12-25). Only the topic is borrowed, in our own words: no title, channel name
 or figure of theirs goes into a repository, and nothing is worked out from their numbers (YouTube's API rules; README "The
 weekly look at popular videos").
 
-  research.py look    --date D --repos OUT,TEACH,IMPROVE
+  research.py look    --date D --repos BOT,IMPROVE
                         the SQL that fetches the list, a few searches a line, or a note that this is switched off
-  research.py suggest --date D --repos OUT,TEACH,IMPROVE --work W
+  research.py suggest --date D --repos BOT,IMPROVE --work W
                         reads W/research/suggestions.json and, for topics already on a list, used.json. Prints what's wrong
                         (exit 1), or writes the suggestions into log/D.md and prints the numbered list for the report
-  research.py add     --date D --repos OUT,TEACH,IMPROVE
-                        puts the topics of the list in log/D.md into the bots' topics.json, marked with today's date: from
-                        then on they're the next ones each bot makes, the newest first
-  research.py drop    --date D --repos OUT,TEACH,IMPROVE --pick 1,3
+  research.py add     --date D --repos BOT,IMPROVE
+                        puts the topics of the list in log/D.md into the bot's topics.json, marked with today's date: from
+                        then on they're the next ones it makes, the newest first
+  research.py drop    --date D --repos BOT,IMPROVE --pick 1,3
                         takes those out again. A new topic leaves the list, an older one goes back to its usual place, and
                         neither is suggested again
-  research.py stop    --date D --repos OUT,TEACH,IMPROVE --why "…"      switches it off, until
-  research.py start   --date D --repos OUT,TEACH,IMPROVE
+  research.py stop    --date D --repos BOT,IMPROVE --why "…"      switches it off, until
+  research.py start   --date D --repos BOT,IMPROVE
 
-suggestions.json: [{"bot": "teaching" | "outreach",
-                    "like": [<one to three rows of the list, as they came>],
+suggestions.json: [{"like": [<one to three rows of the list, as they came>],
                     "theirs": "<how those videos tell it, in our own words, so that ours tells it differently>",
-                    "topic": {<a new topic>} | "<slug of one already on that bot's list>",
+                    "topic": {<a new topic>} | "<slug of one already on the list>",
                     "not_the_same_as": [<slugs that look alike and were compared>]}, …]
 """
 import argparse, datetime as dt, glob, json, os, re, sys, unicodedata
@@ -33,11 +32,9 @@ import argparse, datetime as dt, glob, json, os, re, sys, unicodedata
 from improve import CFG, IST, day, load, public_problems, repos
 
 C = CFG["research"]
-NAME = {"teaching": "learning bot", "outreach": "outreach bot"}
-NEEDS = {"teaching": ("slug", "subject", "tier", "level", "visual", "formats", "topic", "claim"),
-         "outreach": ("subject", "topic", "slug", "level", "notes")}      # the rest of an outreach topic is always the same
-ONE_OF = {"teaching": ("subject", "tier", "level", "visual"), "outreach": ("subject", "level")}      # as used in the bot's own list
-SIZE = {"topic": (8, 80), "claim": (10, 250), "notes": (60, 400), "theirs": (20, 200)}
+NEEDS = ("subject", "topic", "slug", "level", "claim", "visual", "prefer")      # what a new topic says; the rest is always the same
+ONE_OF = {"subject": ("Chemistry", "Math", "Physics"), "level": ("both", "upper", "younger"), "visual": ("3d", "sim"), "prefer": ("app", "line")}
+SIZE = {"topic": (8, 80), "claim": (10, 250), "theirs": (20, 200)}
 MARK, OFF, ON, ADDED, OUT = "Topic research: ", "Topic research: off. ", "Topic research: on.", "Topics added: ", "Taken out: "
 
 
@@ -45,12 +42,12 @@ def fail(*problems):
     print("NOT READY"); [print("  - " + p) for p in problems]; sys.exit(1)
 
 
-# ── the bots' topic lists and the log ────────────────────────────────────────────────────────────────────────────────
-def list_path(R, bot): return os.path.join(R[bot], CFG["repos"][bot]["topics"])
+# ── the bot's topic list and the log ────────────────────────────────────────────────────────────────────────────────
+def list_path(R): return os.path.join(R["outreach"], CFG["repos"]["outreach"]["topics"])
 def log_path(R, date): return os.path.join(R["improve"], "log", f"{date}.md")
 def read(p): return open(p, encoding="utf-8").read()
 def write(p, text): open(p, "w", encoding="utf-8").write(text)
-def topic_lists(R): return {b: json.loads(read(list_path(R, b)))["topics"] for b in NAME}
+def topic_list(R): return json.loads(read(list_path(R)))["topics"]
 
 
 def logged(R):
@@ -88,7 +85,7 @@ def slug_of(s): return s["topic"] if isinstance(s["topic"], str) else s["topic"]
 
 def taken_out(R, T):
     """{slug: (date, topic)}: what Armaan had taken out again"""
-    known, out = {t["slug"]: t for b in T for t in T[b]}, {}
+    known, out = {t["slug"]: t for t in T}, {}
     for d, l in logged(R):
         s = suggestion(l)
         if s and isinstance(s["topic"], dict): known.setdefault(s["topic"]["slug"], s["topic"])
@@ -148,36 +145,29 @@ def words(t):
 
 def look_alikes(t, others):
     """Topics that share at least two of their main words, and two in five of the shorter one's. A net for the obvious ones:
-    on the bots' own lists it finds about half of the topics known to be the same (2026-12-24), so the run reads both lists."""
+    on the bot's own list it finds about half of the topics known to be the same (2026-12-24), so the run reads the whole list."""
     A = words(t)
     return [o for o in others if o["slug"] != t["slug"] and len(A & words(o)) >= max(2, 0.4 * min(len(A), len(words(o))))]
 
 
-def names(slug, bot, T):
-    """the topic's name in either bot's list: an outreach topic lists the learning bot's versions of it under "teaching" """
-    if bot == "outreach": return {slug} | {x for o in T["outreach"] if o["slug"] == slug for x in o.get("teaching") or []}
-    return {slug} | {o["slug"] for o in T["outreach"] if slug in (o.get("teaching") or [])}
+def names(slug, T):
+    """every name the same lesson goes by: a topic lists the others under "twins", those of the retired learning bot included"""
+    return {slug} | {x for t in T if t["slug"] == slug for x in t.get("twins") or []} | {t["slug"] for t in T if slug in (t.get("twins") or [])}
 
 
-def listed(slug, T): return [f"{slug} is already in the {NAME[b]}'s list" for b in T if slug in {x["slug"] for x in T[b]}]
+def listed(slug, T): return [f"{slug} is already in the bot's list"] if slug in {x for t in T for x in (t["slug"], *(t.get("twins") or []))} else []
 
 
-def new_topic_problems(t, bot, T, earlier, gone, compared):
-    bad = []
-    extra = set(t) - set(NEEDS[bot]) - ({"famous"} if bot == "teaching" else set())
+def new_topic_problems(t, T, earlier, gone, compared):
+    bad, extra = [], set(t) - set(NEEDS)
     if extra: bad.append(f"fields it doesn't take: {', '.join(sorted(extra))}")
-    missing = [k for k in NEEDS[bot] if not t.get(k)]
+    missing = [k for k in NEEDS if not t.get(k)]
     if missing: return bad + [f"missing: {', '.join(missing)}"]
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", str(t["slug"])) or len(t["slug"]) > 50: return bad + [f"slug: lower-case words and hyphens, 50 characters at most: {t['slug']}"]
-    own = [x for x in T[bot] if bot == "teaching" or x.get("reel")]
-    for k in ONE_OF[bot]:
-        if t[k] not in (ok := sorted({x[k] for x in own if x.get(k)})): bad.append(f"{k} {t[k]!r}: the {NAME[bot]} uses {', '.join(ok)}")
-    if bot == "teaching" and t["formats"] != ["reel"]: bad.append("formats: [\"reel\"]")
-    if t.get("famous", True) is not True: bad.append("famous: true, or leave it out")
-    for k, (lo, hi) in SIZE.items():
-        if k in NEEDS[bot] and not lo <= len(str(t[k])) <= hi: bad.append(f"{k}: {lo} to {hi} characters, not {len(str(t[k]))}")
+    bad += [f"{k} {t[k]!r}: one of {', '.join(ok)}" for k, ok in ONE_OF.items() if t[k] not in ok]
+    bad += [f"{k}: {lo} to {hi} characters, not {len(str(t[k]))}" for k, (lo, hi) in SIZE.items() if k in NEEDS and not lo <= len(str(t[k])) <= hi]
     bad += listed(t["slug"], T)
-    for o in look_alikes(t, T["teaching"] + T["outreach"] + earlier):
+    for o in look_alikes(t, T + earlier):
         if o["slug"] not in compared:
             bad.append(f"looks like {o['slug']} (\"{o['topic']}\"): if that's the same lesson, use it instead; if not, name it in not_the_same_as")
     for o in look_alikes(t, [x for _, x in gone.values()]):
@@ -196,17 +186,16 @@ left join (
 group by 1, 2, 3 order by 1, 2, 3;"""
 
 
-def old_topic_problems(slug, bot, T, used, date):
-    """a topic already on the bot's list may only move up if neither bot has covered it: posted as a reel once is covered"""
-    t = next((x for x in T[bot] if x["slug"] == slug), None)
-    if not t: return [f"{slug} is not in the {NAME[bot]}'s list"]
-    if bot == "outreach" and not t.get("reel"): return [f"{slug} is not a reel topic"]
+def old_topic_problems(slug, T, used, date):
+    """a topic already on the list may only move up if it hasn't been covered under any name: posted as a reel once is covered"""
+    t = next((x for x in T if x["slug"] == slug), None)
+    if not t: return [f"{slug} is not in the bot's list"]
+    if not t.get("reel"): return [f"{slug} is not a reel topic"]
+    if t.get("visual") == "2d": return [f"{slug} has only ever been drawn flat, and waits"]
     if t.get("research"): return [f"{slug} was already added, on {t['research']}"]
-    if t.get("series"): return [f"{slug} is part of a series, which has its own order"]
-    if t.get("status") == "retired": return [f"{slug} is retired"]
     bad = []
     for r in used:
-        if r["topic"] not in names(slug, bot, T) or not r.get("last_used"): continue
+        if r["topic"] not in names(slug, T) or not r.get("last_used"): continue
         what = f"{r['topic']}: {'posted' if r['posted'] else 'made'} as a {r['used_as']} on {r['last_used']}"
         if r["posted"] and r["used_as"] == "reel" or day(date) - day(r["last_used"]) < dt.timedelta(days=C["reused_after_days"]): bad.append(f"already covered ({what})")
     return bad
@@ -225,107 +214,86 @@ def md(s): return re.sub(r"([\\`*_\[\]<>|])", r"\\\1", s.strip())      # other p
 
 
 def cmd_suggest(a):
-    R = repos(a.repos); need_log(R, a.date); T = topic_lists(R)
+    R = repos(a.repos); need_log(R, a.date); T = topic_list(R)
     if off := off_since(R): fail(f"this has been off since {off[0]} ({off[1]}); research.py start switches it on")
     at = lambda name: os.path.join(a.work, "research", name)
     if not os.path.exists(at("suggestions.json")): fail(f"there is no {at('suggestions.json')}")
     S, used, gone = load(at("suggestions.json")), load(at("used.json")), taken_out(R, T)
     if not (isinstance(S, list) and all(isinstance(s, dict) for s in S)): fail("suggestions.json: a list of suggestions, its shape is at the top of research.py")
     bad, earlier, shown = [f"{len(S)} suggestions: {C['at_most']} at most"] if len(S) > C["at_most"] else [], [], []
-    ask = sorted({n for s in S if isinstance(s.get("topic"), str) and s.get("bot") in T for n in names(s["topic"], s["bot"], T)
-                  if any(x["slug"] == s["topic"] for x in T[s["bot"]])} - {r["topic"] for r in used})
+    ask = sorted({n for s in S if isinstance(s.get("topic"), str) and any(x["slug"] == s["topic"] for x in T) for n in names(s["topic"], T)} - {r["topic"] for r in used})
     for i, s in enumerate(S, 1):
-        bot, t, like, theirs = s.get("bot"), s.get("topic"), s.get("like"), str(s.get("theirs") or ""); old = isinstance(t, str)
-        if bot not in NAME: bad.append(f"{i}. which bot? {bot}"); continue
+        t, like, theirs = s.get("topic"), s.get("like"), str(s.get("theirs") or ""); old = isinstance(t, str)
         p, (lo, hi), new = [], SIZE["theirs"], t if isinstance(t, dict) else {}
         if not are_rows(like): p.append("like: one to three videos, each row as youtube_popular returned it (id, views, length, channel, title)")
         else:
             if max(x[1] or 0 for x in like) < C["min_views"]: p.append(f"like: none of these has {C['min_views']:,} views")
-            p += borrowed(like, new.get("topic", ""), [theirs] + [str(new[k]) for k in ("slug", "topic", "claim", "notes") if new.get(k)])
+            p += borrowed(like, new.get("topic", ""), [theirs] + [str(new[k]) for k in ("slug", "topic", "claim") if new.get(k)])
         if not lo <= len(theirs) <= hi: p.append(f"theirs: how those videos tell it, in {lo} to {hi} characters, not {len(theirs)}")
-        if old: slug = t; p += old_topic_problems(t, bot, T, used, a.date); t = next((x for x in T[bot] if x["slug"] == slug), {"slug": slug, "topic": slug})
-        else: t, slug = new, new.get("slug"); p += new_topic_problems(t, bot, T, earlier, gone, s.get("not_the_same_as") or [])
+        if old: slug = t; p += old_topic_problems(t, T, used, a.date); t = next((x for x in T if x["slug"] == slug), {"slug": slug, "topic": slug})
+        else: t, slug = new, new.get("slug"); p += new_topic_problems(t, T, earlier, gone, s.get("not_the_same_as") or [])
         if slug in gone: p.append(f"{slug} was taken out on {gone[slug][0]}")
         if slug in {x["slug"] for x in earlier}: p.append(f"{slug} is suggested twice")
         if t.get("slug") and t.get("topic"): earlier.append(t)
-        bad += [f"{i}. {x}" for x in p]; shown.append((bot, t, old, like))
+        bad += [f"{i}. {x}" for x in p]; shown.append((t, old, like))
     if ask:
         print(f"Have these been used? Run this, save its rows as {at('used.json')}, then run suggest again:\n")
         print(USED_SQL % ", ".join(f"'{re.sub('[^a-z0-9-]', '', n)}'" for n in ask) + "\n"); bad.append("used.json doesn't cover every topic yet")
     if bad: fail(*bad)
     head = f"{len(S)} suggestion{'s' * (len(S) != 1)}" if S else "nothing to suggest"
     lines = [f"{MARK}{head}, from YouTube's most viewed short videos of the last {C['days']} days."]
-    lines += [f"{i}. " + json.dumps({"bot": s["bot"], "topic": s["topic"], "theirs": s["theirs"].strip()}, ensure_ascii=False) for i, s in enumerate(S, 1)]
+    lines += [f"{i}. " + json.dumps({"topic": s["topic"], "theirs": s["theirs"].strip()}, ensure_ascii=False) for i, s in enumerate(S, 1)]
     text = read(log_path(R, a.date)); start = text.rfind("\n" + MARK)
     if start >= 0 and "\n" + ADDED not in text[start:]: text = text[:start]                 # that one wasn't added yet: this replaces it
     write(log_path(R, a.date), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
     if not S: print("Nothing to suggest this week. The report says so in one line."); return
     print(f"**Topics from popular videos** (YouTube, most viewed of the last {C['days']} days)\n")
-    for i, (bot, t, old, like) in enumerate(shown, 1):
-        print(f"{i}. **{md(t['topic'])}** ({NAME[bot]}, {t['subject']}, {'already on its list' if old else 'new'})\n   Like "
+    for i, (t, old, like) in enumerate(shown, 1):
+        print(f"{i}. **{md(t['topic'])}** ({t['subject']}, {'already on the list' if old else 'new'})\n   Like "
               + "; ".join(f"[{md(x[4])}](https://www.youtube.com/watch?v={x[0]}) by {md(x[3])}, {count(x[1])}" for x in like) + ".")
 
 
 # ── add, drop ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def with_marks(s, T, today):
-    """the topic as it goes into its bot's list: marked with the day, and saying how others tell it already"""
-    bot, t, theirs = s["bot"], s["topic"], "popular Shorts already tell it this way: " + s["theirs"].rstrip(". "); old = isinstance(t, str)
-    if old: t = next(x for x in T[bot] if x["slug"] == t)
-    if bot == "teaching": return t | {"seen": f"{t['seen']}; {theirs}" if t.get("seen") else theirs, "research": today}
-    if not old:
-        t = {"subject": t["subject"], "topic": t["topic"], "slug": t["slug"], "archetype": "micro-lesson", "level": t["level"], "safe_for": "all",
-             "notes": t["notes"], "reel": True, "reel_only": True}                       # a diagram teaches it, and carousels have none
-    return t | {"notes": f"{(t.get('notes') or '').rstrip()} {theirs[0].upper()}{theirs[1:]}. Take a different angle.".strip(), "research": today}
-
-
-def new_list(text, bot, topics, gone):
-    """The bot's topics.json with these topics in it and those in `gone` out of it, every other line as it was."""
-    if bot == "outreach":
-        doc = json.loads(text); by = {t["slug"]: t for t in topics}
-        doc["topics"] = [by.pop(t["slug"], t) for t in doc["topics"] if t["slug"] not in gone] + list(by.values())
-        return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-    lines = text.split("\n"); n = [i for i, l in enumerate(lines) if l.startswith('  {"slug"')]       # one topic to a line, all in one block
-    rows = {json.loads(l.rstrip(","))["slug"]: l.rstrip(",") for l in lines[n[0]:n[-1] + 1]} | {t["slug"]: "  " + json.dumps(t, ensure_ascii=False) for t in topics}
-    return "\n".join(lines[:n[0]] + [",\n".join(r for x, r in rows.items() if x not in gone)] + lines[n[-1] + 1:])
+    """the topic as it goes into the list: marked with the day, and saying how others tell it already"""
+    t, theirs = s["topic"], "popular Shorts already tell it this way: " + s["theirs"].rstrip(". ")
+    if isinstance(t, str): t = next(x for x in T if x["slug"] == t)
+    else: t = {**{k: t[k] for k in NEEDS}, "reel": True, "reel_only": True}               # a picture teaches it, and image posts have none
+    return t | {"seen": f"{t['seen']}; {theirs}" if t.get("seen") else theirs, "research": today}
 
 
 def save(a, R, T, topics, gone, line):
-    """both lists and a line for the log; everything is worked out and read back before anything is written"""
-    texts = {}
-    for bot in NAME:
-        if not topics[bot] and not gone[bot]: continue
-        texts[bot] = new_list(read(list_path(R, bot)), bot, topics[bot], gone[bot])
-        want = {t["slug"]: t for t in T[bot] + topics[bot] if t["slug"] not in gone[bot]}
-        assert json.loads(texts[bot])["topics"] == list(want.values()), f"{bot}: the new topics.json doesn't read back"
-    for bot, text in texts.items(): write(list_path(R, bot), text)
-    write(log_path(R, a.date), read(log_path(R, a.date)).rstrip("\n") + "\n" + line + "\n")
+    """the list and a line for the log; the list is worked out and read back before anything is written"""
+    doc = json.loads(read(list_path(R))); by = {t["slug"]: t for t in topics}
+    doc["topics"] = [by.pop(t["slug"], t) for t in doc["topics"] if t["slug"] not in gone] + list(by.values()); text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    want = {t["slug"]: t for t in T + topics if t["slug"] not in gone}
+    assert json.loads(text)["topics"] == list(want.values()), "the new topics.json doesn't read back"
+    write(list_path(R), text); write(log_path(R, a.date), read(log_path(R, a.date)).rstrip("\n") + "\n" + line + "\n")
 
 
 def cmd_add(a):
-    R = repos(a.repos); need_log(R, a.date); T, (S, added) = topic_lists(R), newest_list(R, a.date)
+    R = repos(a.repos); need_log(R, a.date); T, (S, added) = topic_list(R), newest_list(R, a.date)
     if S is None: fail(f"there is no list of suggestions in log/{a.date}.md")
     if added: fail(f"the list in log/{a.date}.md was added already")
     if not S: print("nothing to add"); return
-    bad = [f"{i}. {p}" for i, s in enumerate(S, 1) for p in (old_topic_problems(s["topic"], s["bot"], T, [], a.date) if isinstance(s["topic"], str) else listed(slug_of(s), T))]
+    bad = [f"{i}. {p}" for i, s in enumerate(S, 1) for p in (old_topic_problems(s["topic"], T, [], a.date) if isinstance(s["topic"], str) else listed(slug_of(s), T))]
     if bad: fail(*bad)
     today = a.today or dt.datetime.now(IST).date().isoformat()
-    save(a, R, T, {b: [with_marks(s, T, today) for s in S if s["bot"] == b] for b in NAME}, {b: set() for b in NAME},
-         ADDED + ", ".join(f"{slug_of(s)} ({NAME[s['bot']]})" for s in S) + ".")
-    for s in S: print(f"{NAME[s['bot']]}: {slug_of(s)} {'moved to the front' if isinstance(s['topic'], str) else 'added'}")
+    save(a, R, T, [with_marks(s, T, today) for s in S], set(), ADDED + ", ".join(slug_of(s) for s in S) + ".")
+    for s in S: print(f"{slug_of(s)} {'moved to the front' if isinstance(s['topic'], str) else 'added'}")
 
 
 def cmd_drop(a):
-    R = repos(a.repos); need_log(R, a.date); T, (S, _) = topic_lists(R), newest_list(R, a.date)
+    R = repos(a.repos); need_log(R, a.date); T, (S, _) = topic_list(R), newest_list(R, a.date)
     if S is None: fail(f"there is no list of suggestions in log/{a.date}.md")
     numbers = [x.strip() for x in a.pick.split(",")]
     if any(not x.isdecimal() or not 1 <= int(x) <= len(S) for x in numbers): fail(f"--pick {a.pick!r}: numbers from 1 to {len(S)}")
-    out = [S[i - 1] for i in sorted({int(x) for x in numbers})]
-    now = {b: {t["slug"]: t for t in T[b] if t.get("research")} for b in NAME}
-    bad = [f"{S.index(s) + 1}. {slug_of(s)} isn't one of the next topics in the {NAME[s['bot']]}'s list" for s in out if slug_of(s) not in now[s["bot"]]]
+    out = [S[i - 1] for i in sorted({int(x) for x in numbers})]; now = {t["slug"]: t for t in T if t.get("research")}
+    bad = [f"{S.index(s) + 1}. {slug_of(s)} isn't one of the next topics in the bot's list" for s in out if slug_of(s) not in now]
     if bad: fail(*bad)
-    back = {b: [{k: v for k, v in now[b][s["topic"]].items() if k != "research"} for s in out if s["bot"] == b and isinstance(s["topic"], str)] for b in NAME}
-    save(a, R, T, back, {b: {slug_of(s) for s in out if s["bot"] == b and isinstance(s["topic"], dict)} for b in NAME}, OUT + ", ".join(slug_of(s) for s in out))
-    for s in out: print(f"{NAME[s['bot']]}: {slug_of(s)} {'back in its usual place' if isinstance(s['topic'], str) else 'taken out'}")
+    back = [{k: v for k, v in now[s["topic"]].items() if k != "research"} for s in out if isinstance(s["topic"], str)]
+    save(a, R, T, back, {slug_of(s) for s in out if isinstance(s["topic"], dict)}, OUT + ", ".join(slug_of(s) for s in out))
+    for s in out: print(f"{slug_of(s)} {'back in its usual place' if isinstance(s['topic'], str) else 'taken out'}")
 
 
 def main():

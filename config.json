@@ -27,7 +27,7 @@
    "weight_max": 1.0,
    "step": 0.0,
    "new_lines": 2,
-   "why": "first two runs: learn the channel's baseline; weights stay at 1, at most two new feedback lines"
+   "why": "first two runs after a change of format: learn the new baseline; weights stay at 1, at most two new feedback lines"
   },
   {
    "name": "nudge",
@@ -59,32 +59,18 @@
  ],
  "dimensions": {
   "outreach": [
-   "type",
-   "shape"
-  ],
-  "teaching": [
-   "shape"
+   "feature",
+   "shape",
+   "track"
   ]
  },
- "stored_as": {
-  "outreach": {
-   "type": {
-    "agent": "course"
-   }
-  }
- },
  "format_since": {
-  "outreach": "2026-12-15"
+  "outreach": "2026-12-28"
  },
  "repos": {
   "outreach": {
    "steering": "reels/steering.json",
    "feedback": "reels/feedback.md",
-   "topics": "topics.json"
-  },
-  "teaching": {
-   "steering": "steering.json",
-   "feedback": "feedback.md",
    "topics": "topics.json"
   }
  },

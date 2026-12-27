@@ -4,30 +4,34 @@
 Like the reel bots' scripts, this never talks to Supabase itself: it prints SQL, the routine runs it with its Supabase
 connector (execute_sql on dtyiuknezuzqohdxicbg) and saves each result as JSON for the next step.
 
-  improve.py sql posts | uploads            the SELECT for approved posts (both bots, every platform they went to) /
-                                            the call that lists the platform's uploads ([--platform], default youtube)
+  improve.py sql posts | uploads            the SELECT for approved posts (every platform they went to) / the call that
+                                            lists the platform's uploads ([--platform], default youtube)
   improve.py todo     --date D --posts posts.json --uploads uploads.json [--perf perf.json] --work W
                                             match posts to the platform's videos (W/matches.json; a match stored in
                                             post_performance is reused, so a renamed video stays matched) and print the
                                             stats calls still needed (windows complete, not yet in post_performance)
   improve.py perf-sql --work W              insert SQL for post_performance from W/stats-*.json (complete windows only)
-  improve.py run-sql  --date D --work W --repos OUT,TEACH,IMPROVE --summary summary.txt
+  improve.py run-sql  --date D --work W --repos BOT,IMPROVE --summary summary.txt
                                             insert SQL for this run's improvement_runs row (the growth report reads it):
                                             the summary, and the weight and feedback.md changes against the last commit
-  improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W [--repos OUT,TEACH,IMPROVE]
-                                            the posts by YouTube's own % viewed, each bot's median, patterns between
-                                            groups of posts, line-by-line retention notes: W/analysis.json and .md.
+  improve.py analyze  --date D --posts posts.json [--perf perf.json] --work W [--repos BOT,IMPROVE]
+                                            the reels made since the last change of format by YouTube's own % viewed, their
+                                            median, patterns between groups of them, how their hooks held, line-by-line
+                                            retention notes, and one line on the posts before: W/analysis.json and .md.
                                             With --repos, also how the topics from popular videos (research.py) did
-  improve.py steer    --date D --work W --repos OUT,TEACH,IMPROVE [--write]
+  improve.py steer    --date D --work W --repos BOT,IMPROVE [--write]
                                             the assignment weights the evidence supports, within this run's phase
-                                            limits; --write puts them in both bots' steering.json
-  improve.py check    --date D --repos OUT,TEACH,IMPROVE
-                                            both bots' feedback.md and steering.json against their last commit and the
+                                            limits; --write puts them in the bot's steering.json
+  improve.py check    --date D --repos BOT,IMPROVE
+                                            the bot's feedback.md and steering.json against their last commit and the
                                             phase limits, and the public files for figures of ours or how we're doing as a
                                             whole (feedback.md, log/D.md once it's there); exit 1 on any problem
                                             (RUNBOOK.md: fix, never commit past it)
-  improve.py phase    --repos OUT,TEACH,IMPROVE
-                                            which phase this run is in, from the number of earlier runs in log/
+  improve.py phase    --repos BOT,IMPROVE   which phase this run is in, from the number of runs in log/ since the last
+                                            change of format
+
+One bot makes everything since the end of December 2026 (memora-outreach-bot; "outreach" is its name in the database). The
+learning bot was retired then. Its last Shorts are still read until their numbers are complete, and never compared one by one.
 
 Platforms: config.json "platforms" says which are on and how each is read. Only YouTube is today; the platform is a
 column everywhere, so Instagram slots in as two functions of the same shape and a switch (README "Adding Instagram").
@@ -91,14 +95,14 @@ def median(xs): return statistics.median(xs) if xs else None
 
 
 # ── sql ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-POSTS_SQL = """select 'teaching' as bot, t.run_date, t.post_no, t.slug, t.topic_slug as topic, t.subject, t.tier, t.level,
-       to_jsonb(t)->>'shape' as shape, null::text as reel_type, t.voice, t.title as hook, t.seconds,
+POSTS_SQL = """select 'teaching' as bot, t.run_date, t.post_no, t.slug, t.topic_slug as topic, t.subject, t.level,
+       to_jsonb(t)->>'shape' as shape, t.title as hook, t.seconds,
        t.platforms, to_jsonb(t)->'timeline' as timeline, t.decided_at
 from public.teaching_posts t
 where t.status = 'approved' and t.platforms is not null and t.run_date > current_date - %(days)d
 union all
-select 'outreach', r.run_date, r.reel_no, r.slug, r.topic, r.topic_subject, null, r.topic_level,
-       substring(r.format_summary from '^\\[([a-z-]+)\\]'), r.reel_type, r.voice, r.hook, r.seconds,
+select 'outreach', r.run_date, r.reel_no, r.slug, r.topic, r.topic_subject, r.topic_level,
+       substring(r.format_summary from '^\\[([a-z-]+)\\]'), r.hook, r.seconds,
        r.platforms, to_jsonb(r)->'timeline', r.decided_at
 from public.outreach_reels r
 where r.status = 'approved' and r.platforms is not null and r.run_date > current_date - %(days)d
@@ -259,45 +263,47 @@ def numeric(r):
     return r
 
 
+def timeline(p):
+    tl = p.get("timeline") or {}
+    return json.loads(tl) if isinstance(tl, str) else tl
+
+
 def seconds(p, r=None):
     """how long the post is: the bot's own figure, else YouTube's (rounded, up to a second longer)."""
-    tl = p.get("timeline") or {}
-    if isinstance(tl, str): tl = json.loads(tl)
-    return float(p.get("seconds") or tl.get("seconds") or (r or {}).get("duration_s") or 0)
+    return float(p.get("seconds") or timeline(p).get("seconds") or (r or {}).get("duration_s") or 0)
+
+
+def is_new(p):
+    """made in the bot's current format: only these are compared, and only they count as evidence for its weights"""
+    return p["bot"] in CFG["format_since"] and str(p["run_date"])[:10] >= CFG["format_since"][p["bot"]]
+
+
+def first_line(p):
+    """the hook as it's said: the reel's first line (else the title on its cover)"""
+    lines = timeline(p).get("lines") or []
+    return (lines[0].get("text") if lines else None) or p.get("hook") or ""
 
 
 def comparable(p, r):
     """Posts whose % viewed can be compared: a closed 7-day window, enough viewers for a percentage to mean something, and
-    no longer than both bots' default length. People watch a smaller share of a longer video whatever its shape."""
+    no longer than a reel of ours normally is. People watch a smaller share of a longer video whatever its shape."""
     return bool(r) and (r.get("views") or 0) >= CFG["min_views"] and r.get("avg_view_pct") is not None \
         and seconds(p, r) <= CFG["compare_up_to_s"]
 
 
 def features(p):
-    tl = p.get("timeline") or {}
-    if isinstance(tl, str): tl = json.loads(tl)
-    lines = tl.get("lines") or []
-    hook_words = len(re.findall(r"[\w']+", p.get("hook") or ""))
-    secs = seconds(p)
-    f = {"type": p.get("reel_type"), "shape": p.get("shape"), "voice": p.get("voice"), "subject": p.get("subject"),
-         "tier": p.get("tier"), "level": p.get("level"),
-         "tags": None if not lines else ("tagged" if any(l.get("tags") for l in lines) else "untagged"),
-         "hook_words": None if not hook_words else ("≤5" if hook_words <= 5 else "6-9" if hook_words <= 9 else "10+"),
-         "length": None if not secs else ("<30 s" if secs < 30 else "30-45 s" if secs <= 45 else ">45 s")}
-    # what the weights steer must mean what it means to the bot today: the name it uses now where the database keeps an
-    # older one, and nothing from before its current format (such a reel still counts in the bot's median)
-    old_format = str(p["run_date"])[:10] < CFG["format_since"].get(p["bot"], "")
-    for d in CFG["dimensions"].get(p["bot"], []):
-        f[d] = None if old_format else CFG["stored_as"].get(p["bot"], {}).get(d, {}).get(f[d], f[d])
+    """what a reel can be compared by. The names are the bot's own, from the record it keeps of each reel (its timeline)."""
+    tl, n = timeline(p), len(re.findall(r"[\w']+", first_line(p)))
+    f = {"kind": tl.get("kind"), "feature": tl.get("feature"), "shape": p.get("shape") or tl.get("shape"), "track": tl.get("track"),
+         "tone": tl.get("tone"), "subject": p.get("subject"), "level": p.get("level"),
+         "hook_words": None if not n else "≤7" if n <= 7 else "8-10" if n <= 10 else "11+"}
     return {k: v for k, v in f.items() if v}
 
 
 def line_notes(p, r):
-    """Where viewers left, per voice line (and per scene for outreach): lines that lost ≥ min_drop of the audience at
+    """Where viewers left, per voice line and per shot: lines that lost ≥ min_drop of the audience at
     ≥ times_typical the post's typical rate. Plus the audience left at 3 s and at the end."""
-    tl = p.get("timeline") or {}
-    if isinstance(tl, str): tl = json.loads(tl)
-    curve, dur = r.get("retention"), r.get("duration_s") or tl.get("seconds")
+    tl = timeline(p); curve, dur = r.get("retention"), r.get("duration_s") or tl.get("seconds")
     if not curve or not dur: return None
     w = lambda t: w_at(curve, min(1.0, max(0.0, t / dur)))
     out = {"at_3s": round(w(3.0), 3), "at_end": round(w(dur), 3), "start": round(w(0), 3), "lines": [], "scenes": []}
@@ -308,12 +314,12 @@ def line_notes(p, r):
             t0, t1 = (it["at"], it["at"] + it["dur"]) if kind == "lines" else (it["from"], it["to"])
             t1 = min(t1, dur)
             if t1 - t0 < 0.3: continue
-            drop = w(t0) - w(t1); spans.append((i, t0, t1, drop, drop / (t1 - t0), label(i, it), it.get("tags") or []))
+            drop = w(t0) - w(t1); spans.append((i, t0, t1, drop, drop / (t1 - t0), label(i, it)))
         typical = median([s[4] for s in spans if s[4] > 0]) or 0
-        for i, t0, t1, drop, rate, text, tags in spans:
+        for i, t0, t1, drop, rate, text in spans:
             flag = drop >= CFG["line_flag"]["min_drop"] and typical > 0 and rate >= CFG["line_flag"]["times_typical"] * typical
             out[kind].append({"n": i + 1, "from": round(t0, 2), "to": round(t1, 2), "lost": round(drop, 3),
-                              "x_typical": round(rate / typical, 1) if typical else None, "flag": flag, "text": text, "tags": tags})
+                              "x_typical": round(rate / typical, 1) if typical else None, "flag": flag, "text": text})
     return out
 
 
@@ -331,16 +337,20 @@ def picked_topics(R):
     return out
 
 
+def medians(xs):
+    """how many Shorts, their median % viewed and their median views: as YouTube counts them, never divided by one another"""
+    pct, views = ([x["r7"][k] for x in xs] for k in ("avg_view_pct", "views")); return {"posts": len(xs), "median_view_pct": median(pct), "median_views": median(views)}
+
+
+def say(m): return f"{m['posts']} Short(s)" + ("" if m["median_view_pct"] is None else f", median % viewed {round(m['median_view_pct'], 1)}, median views {round(m['median_views'])}")
+
+
 def beside_the_rest(compared):
-    """The Shorts on topics from popular videos next to the bot's others made since the first of them: two medians each, as YouTube
-    counts them and never divided by one another. None before the first one has a full week."""
+    """The Shorts on topics from popular videos next to the others made since the first of them. None before the first one has a full week."""
     popular = [x for x in compared if x["research"]]
     if not popular: return None
     since = min(str(x["post"]["run_date"])[:10] for x in popular)
-    others = [x for x in compared if not x["research"] and str(x["post"]["run_date"])[:10] >= since]
-    pct, views = (lambda xs: median([x["r7"]["avg_view_pct"] for x in xs])), (lambda xs: median([x["r7"]["views"] for x in xs]))
-    return {"posts": len(popular), "median_view_pct": pct(popular), "median_views": views(popular), "others": len(others),
-            "others_median_view_pct": pct(others), "others_median_views": views(others), "since": since}
+    return {"popular": medians(popular), "others": medians([x for x in compared if not x["research"] and str(x["post"]["run_date"])[:10] >= since]), "since": since}
 
 
 def post_table(xs):
@@ -364,23 +374,21 @@ def cmd_analyze(a):
     res = {"date": a.date, "platform": platform, "bots": {}}
     md = [f"# Analysis {a.date} ({platform})", "", f"Posts that went to {platform}: {sum(1 for p in posts if posted_title(p, platform))}; "
           f"matched to a video: {len(m)}.", ""]
-    for bot in ("teaching", "outreach"):
-        P = []
-        for p in posts:
-            if p["bot"] != bot or key(p) not in m: continue
-            v = m[key(p)]; r7 = rows.get((v["video"], 7)); r28 = rows.get((v["video"], 28))
-            P.append({"key": key(p), "slug": p.get("slug"), "hook": p.get("hook"), "video": v["video"], "published": v["published"],
-                      "features": features(p), "r7": r7, "r28": r28, "post": p})
+    made = [{"key": key(p), "slug": p.get("slug"), "hook": first_line(p), "video": m[key(p)]["video"], "published": m[key(p)]["published"],
+             "features": features(p), "r7": rows.get((m[key(p)]["video"], 7)), "r28": rows.get((m[key(p)]["video"], 28)), "post": p} for p in posts if key(p) in m]
+    for x in made: x["compared"] = comparable(x["post"], x["r7"])
+    before = medians([x for x in made if x["compared"] and not is_new(x["post"])])       # both bots' posts in the older formats: one line, nothing more
+    for bot, since in CFG["format_since"].items():
+        P = [x for x in made if x["post"]["bot"] == bot and is_new(x["post"])]
         for x in P:
-            x["compared"] = comparable(x["post"], x["r7"])
             x["research"] = marks.get(bot, {}).get(x["post"].get("topic"), "9999") <= str(x["post"]["run_date"])[:10]
             x["retention"] = line_notes(x["post"], x["r7"]) if x["r7"] else None
         compared = [x for x in P if x["compared"]]
         longer = [x for x in P if x["r7"] and x["r7"].get("avg_view_pct") is not None and seconds(x["post"], x["r7"]) > CFG["compare_up_to_s"]]
-        med_pct = median([x["r7"]["avg_view_pct"] for x in compared])
-        med_3s = median([x["retention"]["at_3s"] for x in P if x.get("retention")])
+        now = medians(compared); hooks = sorted((x for x in P if x["retention"]), key=lambda x: -x["retention"]["at_3s"])
+        med_3s = median([x["retention"]["at_3s"] for x in hooks])
         # patterns: groups with ≥ min_posts compared posts, in dimensions where at least two groups have that many
-        patterns = {}
+        patterns, of_dim = {}, {}
         for dim in sorted({d for x in compared for d in x["features"]}):
             groups = {}
             for x in compared:
@@ -388,26 +396,23 @@ def cmd_analyze(a):
             ok = {g: s for g, s in groups.items() if len(s) >= CFG["min_posts"]}
             if len(ok) >= 2 or (dim in CFG["dimensions"].get(bot, []) and ok):
                 patterns[dim] = {g: {"n": len(s), "median_view_pct": round(median(s), 1)} for g, s in sorted(groups.items())}
+                of_dim[dim] = median([v for s in groups.values() for v in s])     # what the app made is weighed among the app reels only
         searched = beside_the_rest(compared)
         new = [x for x in P if x["r7"] and today - day(x["r7"]["window_to"]) <= dt.timedelta(days=7 + CFG["lag_days"])]
-        res["bots"][bot] = {"posts": len(P), "compared": len(compared), "median_view_pct": med_pct, "median_at_3s": med_3s,
-                            "patterns": patterns, "research": searched,
+        res["bots"][bot] = {"since": since, "posts": len(P), "compared": len(compared), "median_view_pct": now["median_view_pct"], "median_at_3s": med_3s,
+                            "before": before, "patterns": patterns, "median_of": of_dim, "research": searched,
                             "per_post": [{k: x.get(k) for k in ("key", "slug", "hook", "video", "features", "compared", "research")} |
                                          {f"{n}_7d": (x["r7"] or {}).get(k) for n, k in LISTED} |
                                          {"views_28d": (x["r28"] or {}).get("views"), "retention": x.get("retention"),
                                           "new_this_week": x in new} for x in P]}
-        md += [f"## {bot}", "",
-               f"{len(P)} matched post(s), {len(compared)} compared: a complete 7-day window, ≥ {CFG['min_views']} views, up to "
-               f"{CFG['compare_up_to_s']} s long. Median % viewed {med_pct if med_pct is None else round(med_pct, 1)}, median "
-               f"audience left at 3 s {med_3s}.", ""]
+        md += [f"## Reels since {since}", "",
+               f"{len(P)} matched post(s), {len(compared)} compared: a complete 7-day window, ≥ {CFG['min_views']} views, up to {CFG['compare_up_to_s']} s long. "
+               f"These: {say(now)}, median audience left at 3 s {med_3s}. Before the change of format, both bots: {say(before)}.", ""]
         if compared: md += post_table(compared)
         if longer:
             md += [f"Longer posts (over {CFG['compare_up_to_s']} s): not compared, since a longer video is watched to a smaller share "
                    "whatever its shape.", ""] + post_table(longer)
-        if searched:
-            show = lambda n, p, v: f"{n} Short(s)" + ("" if p is None else f", median % viewed {round(p, 1)}, median views {round(v)}")
-            md += [f"Topics from popular videos: {show(searched['posts'], searched['median_view_pct'], searched['median_views'])}. The others since "
-                   f"{searched['since']}: {show(searched['others'], searched['others_median_view_pct'], searched['others_median_views'])}.", ""]
+        if searched: md += [f"Topics from popular videos: {say(searched['popular'])}. The others since {searched['since']}: {say(searched['others'])}.", ""]
         if patterns:
             md += [f"Patterns (each group's median % viewed; only groups of ≥ {CFG['min_posts']} posts count):", ""]
             for dim, g in patterns.items():
@@ -415,15 +420,14 @@ def cmd_analyze(a):
             md.append("")
         else:
             md += [f"No patterns yet: no dimension has two groups of ≥ {CFG['min_posts']} compared posts.", ""]
+        if hooks: md += ["Hooks, by the audience still there at 3 s:", ""] + [f"- {x['retention']['at_3s']}: \"{x['hook']}\" ({x['key']})" for x in hooks] + [""]
         for x in new:
             rt = x.get("retention")
-            if not rt: md.append(f"- {x['key']} ({x['slug']}): no retention curve or no timeline (posted before timelines were recorded)"); continue
-            md.append(f"- {x['key']} ({x['slug']}): audience at 3 s {rt['at_3s']} (bot median {med_3s}), at the end {rt['at_end']}")
-            for kind in ("lines", "scenes"):
+            if not rt: md.append(f"- {x['key']} ({x['slug']}): no retention curve or no timeline"); continue
+            md.append(f"- {x['key']} ({x['slug']}): audience at 3 s {rt['at_3s']} (median {med_3s}), at the end {rt['at_end']}")
+            for kind, what in (("lines", "line"), ("scenes", "shot")):
                 for s in rt[kind]:
-                    if s["flag"]:
-                        md.append(f"  - {kind[:-1]} {s['n']} ({s['from']}–{s['to']} s) lost {round(100 * s['lost'])} pts, "
-                                  f"{s['x_typical']}× its typical rate: \"{s['text']}\"" + (f" tags {s['tags']}" if s["tags"] else ""))
+                    if s["flag"]: md.append(f"  - {what} {s['n']} ({s['from']}–{s['to']} s) lost {round(100 * s['lost'])} pts, {s['x_typical']}× its typical rate: \"{s['text']}\"")
         md.append("")
     os.makedirs(a.work, exist_ok=True)
     json.dump(res, open(os.path.join(a.work, "analysis.json"), "w"), indent=1, ensure_ascii=False, default=str)
@@ -433,12 +437,14 @@ def cmd_analyze(a):
 
 # ── phases, steering, checks ─────────────────────────────────────────────────────────────────────────────────────────
 def repos(s):
-    o, t, i = (os.path.expanduser(x) for x in s.split(","))
-    return {"outreach": o, "teaching": t, "improve": i}
+    o, i = (os.path.expanduser(x) for x in s.split(","))
+    return {"outreach": o, "improve": i}
 
 
 def prior_runs(improve, date=None):
-    return len([f for f in glob.glob(os.path.join(improve, "log", "*.md")) if not date or os.path.basename(f) != f"{date}.md"])
+    """earlier runs since the bot's last change of format: a new format starts from the first phase again"""
+    since = min(CFG["format_since"].values()); days = [os.path.basename(f)[:-3] for f in glob.glob(os.path.join(improve, "log", "*.md"))]
+    return len([d for d in days if d >= since and d != date])
 
 
 def phase_for(improve, date=None):
@@ -480,13 +486,13 @@ def cmd_steer(a):
         dims = steered(R[bot], bot)
         path = os.path.join(R[bot], CFG["repos"][bot]["steering"])
         cur = read_weights(open(path).read() if os.path.exists(path) else None, dims)
-        st = (A.get("bots") or {}).get(bot) or {}; pats, med = st.get("patterns") or {}, st.get("median_view_pct")
+        st = (A.get("bots") or {}).get(bot) or {}; pats = st.get("patterns") or {}
         new, why = {}, []
         for d, names in dims.items():
-            new[d] = {}
+            new[d] = {}; med = (st.get("median_of") or {}).get(d)
             for name in names:
                 g = (pats.get(d) or {}).get(name)
-                if g and med and g["n"] >= CFG["min_posts"]:       # this group's median against the bot's, pulled to 1 while n is small
+                if g and med and g["n"] >= CFG["min_posts"]:       # this group's median against all of them, pulled to 1 while n is small
                     target = math.exp(math.log(max(g["median_view_pct"] / med, 1e-3)) * g["n"] / (g["n"] + CFG["shrink_k"]))
                 else:
                     target = cur[d][name]          # no evidence either way: leave it
@@ -496,7 +502,7 @@ def cmd_steer(a):
                 new[d][name] = w
                 if abs(w - cur[d][name]) > 1e-9:
                     why.append({"change": f"{d} {name}: {cur[d][name]:g} → {w:g}"}      # the log is public: it takes this and the
-                               | ({"posts": g["n"], "median_view_pct": g["median_view_pct"], "bot_median_view_pct": round(med, 1)}   # number of posts
+                               | ({"posts": g["n"], "median_view_pct": g["median_view_pct"], "median_of_all": round(med, 1)}   # number of posts
                                   if g and med else {"why": "phase limits"}))
         out["bots"][bot] = {"weights": new, "changes": why}
         if a.write:
@@ -558,7 +564,7 @@ def cmd_check(a):
                 if not re.match(r"\d+\. \{", l) for p in public_problems(l)]
     print(f"run {n}, phase {ph['name']}: {ph['why']}")
     if bad: print("NOT READY TO COMMIT"); [print("  - " + b) for b in bad]; sys.exit(1)
-    print("feedback.md and steering.json ok in both bots" + f", and so is {log}" * there)
+    print("feedback.md and steering.json are ok" + f", and so is {log}" * there)
 
 
 def q(v):
