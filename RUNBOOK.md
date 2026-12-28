@@ -6,7 +6,7 @@ reads how the bot's YouTube Shorts did and changes two of its files: `steering.j
 up to five topics from them at the front of the bot's list (`topics.json`). Nothing else changes in any repository.
 
 One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): since 29 December 2026
-five reels a day: two stories with people of about a minute (`line` with the shape `story`), one that shows the app at work (`app`) and two shorter ones
+five reels a day: two stories with people (`line` with the shape `story`), one that shows the app at work (`app`) and two shorter ones
 without a voice, only music (`music`). Before that it was two `app` reels and two `line` reels, which say "If you used Memora, you'd know that …" and have no people. The 3D format started on the day
 `config.json` gives as `format_since`, and only reels made since then are compared or steer anything. Posting
 moved to a new YouTube channel on the day given as `platforms.youtube.since`. The Shorts from before it, the retired learning
@@ -105,8 +105,8 @@ python3 ~/ib/improve.py analyze --date $D --posts ~/improve-run/posts.json --per
 Read `~/improve-run/analysis.md` in full. It lists the reels made since the change of format by the percentage people watched,
 as YouTube gives it, next to their median, with views, likes, comments, shares and new subscribers beside it; one line says
 how the Shorts before it did. Posts over 45 s are listed separately and compared with nothing. The
-reels without a voice (kind `music`) and the reels with people (shape `story`) each have a list of their own: compare them only with
-each other. Neither moves a weight, but what you see in them (hooks, where viewers left) may become a feedback line that names the kind it is for. Then come the patterns that have
+reels without a voice (kind `music`) and the reels with people (shape `story`) each have a list of their own. Compare
+music reels only with each other; people reels are about as long as the app reels, so say how the two compare. Neither moves a weight, but what you see in them (hooks, where viewers left) may become a feedback line that names the kind it is for. Then come the patterns that have
 at least three posts on each side (each group's median % viewed): the two kinds with a voice, what the app made, the story shapes, the
 tracks. Then the hooks, each reel's first line by the audience still there at 3 seconds. For reels whose 7-day window closed
 this week it says where viewers left: the lines and shots that lost an unusual share of the audience, quoted. Once a topic from

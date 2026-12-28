@@ -68,7 +68,7 @@ A scheduled cloud routine, once a week, with both repositories attached:
    (each video's own first 7 days, and later its first 28, stored once that window has closed; YouTube Analytics lags 2 to
    3 days, so a window is read the week after it closes) and at a similar length: people watch a smaller share of a longer
    video whatever its shape, so only posts up to 45 s count, and longer ones are listed on their own. So are the reels without a voice,
-   which are shorter, and the ones with people, which are longer: they never move a weight.
+   which are shorter, and the ones with people, which are always the same number a day: they never move a weight.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** The bot records exactly when every line was spoken and every shot was on, so a dip in the retention
      curve points at a specific line or shot ("line 3 lost the most viewers"). This works from the very first post.

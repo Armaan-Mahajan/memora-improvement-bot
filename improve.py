@@ -291,13 +291,13 @@ def first_line(p):
 def silent(p): return timeline(p).get("kind") == "music"
 
 
-def peopled(p): return timeline(p).get("shape") == "story"          # a story with people in it, about a minute long
+def peopled(p): return timeline(p).get("shape") == "story"          # a story with people in it
 
 
 def comparable(p, r):
     """Posts whose % viewed can be compared: a closed 7-day window, enough viewers for a percentage to mean something, and
     no longer than a reel of ours normally is. People watch a smaller share of a longer video whatever its shape, so the reels
-    without a voice, which are shorter, and the ones with people, which are longer, are not among them: each has a list of its own."""
+    without a voice, which are shorter, and the ones with people, whose shape the assignment gives and no weight can change, are not among them: each has a list of its own."""
     return bool(r) and not silent(p) and not peopled(p) and (r.get("views") or 0) >= CFG["min_views"] and r.get("avg_view_pct") is not None \
         and seconds(p, r) <= CFG["compare_up_to_s"]
 
@@ -426,8 +426,8 @@ def cmd_analyze(a):
             md += [f"Longer posts (over {CFG['compare_up_to_s']} s): not compared, since a longer video is watched to a smaller share "
                    "whatever its shape.", ""] + post_table(longer)
         if people:
-            md += [f"Reels with people (a story, 50 to 72 s): {say(medians(people))}. Look at them beside each other, not beside the reels above: a longer "
-                   "video is watched to a smaller share.", ""] + post_table(people)
+            md += [f"Reels with people (a story, 32 to 42 s): {say(medians(people))}. About as long as the reels above, so the two medians may be set side by side; "
+                   "no weight moves with them.", ""] + post_table(people)
         if quiet:
             md += [f"Reels without a voice (only music, 15 to 28 s): {say(medians(quiet))}. Look at them beside each other, not beside the reels above: a shorter "
                    "video is watched to a bigger share.", ""] + post_table(quiet)
