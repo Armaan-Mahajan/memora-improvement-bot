@@ -5,9 +5,9 @@ reads how the bot's YouTube Shorts did and changes two of its files: `steering.j
 `feedback.md` (script and scene adjustments). Then it looks at which short videos are popular on YouTube right now and puts
 up to five topics from them at the front of the bot's list (`topics.json`). Nothing else changes in any repository.
 
-One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): six reels a day, two that show the
-app at work (`app`), two that say "If you used Memora, you'd know that …" (`line`) and, since 29 December 2026, two shorter ones
-without a voice, only music (`music`). That format started on the day
+One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): since 29 December 2026
+five reels a day: two stories with people of about a minute (`line` with the shape `story`), one that shows the app at work (`app`) and two shorter ones
+without a voice, only music (`music`). Before that it was two `app` reels and two `line` reels, which say "If you used Memora, you'd know that …" and have no people. The 3D format started on the day
 `config.json` gives as `format_since`, and only reels made since then are compared or steer anything. Posting
 moved to a new YouTube channel on the day given as `platforms.youtube.since`. The Shorts from before it, the retired learning
 bot's included, were on the earlier channel: `improve.py` keeps the numbers already stored and never looks for them again.
@@ -105,7 +105,8 @@ python3 ~/ib/improve.py analyze --date $D --posts ~/improve-run/posts.json --per
 Read `~/improve-run/analysis.md` in full. It lists the reels made since the change of format by the percentage people watched,
 as YouTube gives it, next to their median, with views, likes, comments, shares and new subscribers beside it; one line says
 how the Shorts before it did. Posts over 45 s are listed separately and compared with nothing. The
-reels without a voice (kind `music`) have a list of their own: compare them only with each other. Then come the patterns that have
+reels without a voice (kind `music`) and the reels with people (shape `story`) each have a list of their own: compare them only with
+each other. Neither moves a weight, but what you see in them (hooks, where viewers left) may become a feedback line that names the kind it is for. Then come the patterns that have
 at least three posts on each side (each group's median % viewed): the two kinds with a voice, what the app made, the story shapes, the
 tracks. Then the hooks, each reel's first line by the audience still there at 3 seconds. For reels whose 7-day window closed
 this week it says where viewers left: the lines and shots that lost an unusual share of the audience, quoted. Once a topic from
@@ -261,7 +262,7 @@ finish.
 ## Report
 
 End with a short report for Armaan: run and phase; how many posts were read and matched; the best and worst reel with their
-% viewed and views; how the two kinds with a voice compare, how the reels without a voice did beside each other, and the new reels with what came before; the best and the worst hook; every weight change and every feedback line added or dropped, each with its one-line
+% viewed and views; how the two kinds with a voice compare, how the reels with people and those without a voice each did beside each other, and the new reels with what came before; the best and the worst hook; every weight change and every feedback line added or dropped, each with its one-line
 reason; the line-level retention notes for this week's posts; how the topics from popular videos did, once some have a full
 week (say it plainly if they did no better than the others); anything waiting on Armaan (SQL not applied, unmatched posts,
 failed calls, a rule that overrode a number). Last comes the numbered list from stage 10, exactly as printed, and one line:

@@ -323,6 +323,16 @@ def test_reels_without_a_voice_are_listed_beside_the_others_and_steer_nothing(wo
     part = md[md.index("Reels without a voice"):]; assert all(f"outreach:{p['run_date']}:{p['post_no']}" in part for p in mine) and "3 Short(s)" in part.split("\n")[0]
 
 
+def test_reels_with_people_are_listed_beside_each_other_and_steer_nothing(world):
+    """They run about a minute, and their shape is no turn of the assignment's: listed apart, whatever their length says."""
+    R, W = world; before, _ = analyze(R, W); posts = json.load(open(f"{W}/posts.json")); mine = [p for p in posts if p["bot"] == "outreach"][:3]
+    for p, s in zip(mine, (61.8, 52.0, None)):
+        tl = json.loads(p["timeline"]) if isinstance(p["timeline"], str) else p["timeline"]; p["timeline"] = {**tl, "kind": "line", "shape": "story"}; p["seconds"] = s
+    json.dump(posts, open(f"{W}/posts.json", "w")); A, md = analyze(R, W); a, b = before["bots"]["outreach"], A["bots"]["outreach"]
+    assert b["compared"] == a["compared"] - 3 and "story" not in (b["patterns"].get("shape") or {}) and "Longer posts" not in md
+    part = md[md.index("Reels with people"):]; assert "3 Short(s)" in part.split("\n")[0] and all(f"outreach:{p['run_date']}:{p['post_no']}" in part for p in mine)
+
+
 def test_longer_posts_are_listed_but_not_compared(world):
     """People watch a smaller share of a longer video whatever its shape, so a long post must not count against its shape."""
     R, W = world

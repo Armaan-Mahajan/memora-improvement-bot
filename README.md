@@ -1,7 +1,7 @@
 # memora-improvement-bot
 
 The second bot. [memora-outreach-bot](https://github.com/Armaan-Mahajan/memora-outreach-bot) makes everything Memora posts:
-six 3D reels a day that each explain one thing, four with a voice and two with only music. It doesn't know how its earlier posts
+five 3D reels a day that each explain one thing: two stories with people, one that shows the app, and two with only music. It doesn't know how its earlier posts
 did. This one closes that loop: once a week it reads how the reels actually performed as YouTube Shorts and steers what's made
 next. (A learning bot, memora-teaching-bot, was retired on 28 December 2026: its topics and history moved over.)
 
@@ -68,7 +68,7 @@ A scheduled cloud routine, once a week, with both repositories attached:
    (each video's own first 7 days, and later its first 28, stored once that window has closed; YouTube Analytics lags 2 to
    3 days, so a window is read the week after it closes) and at a similar length: people watch a smaller share of a longer
    video whatever its shape, so only posts up to 45 s count, and longer ones are listed on their own. So are the reels without a voice,
-   which are shorter: they never move a weight.
+   which are shorter, and the ones with people, which are longer: they never move a weight.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** The bot records exactly when every line was spoken and every shot was on, so a dip in the retention
      curve points at a specific line or shot ("line 3 lost the most viewers"). This works from the very first post.
