@@ -65,7 +65,7 @@
   ]
  },
  "format_since": {
-  "outreach": "2026-12-29"
+  "outreach": "2026-12-28"
  },
  "repos": {
   "outreach": {
@@ -102,7 +102,7 @@
  "platforms": {
   "youtube": {
    "enabled": true,
-   "since": "2026-12-29",
+   "since": "2026-12-28",
    "title_key": "title",
    "uploads_fn": "public.youtube_uploads",
    "stats_fn": "public.youtube_video_stats"

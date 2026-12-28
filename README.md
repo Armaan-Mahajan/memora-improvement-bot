@@ -24,7 +24,7 @@ needs (below) are applied.
 
 **The first weeks change little, on purpose.** A few weeks of numbers are noisy, so the bot ramps up by run count
 (`config.json` "phases"), and `improve.py` enforces it. A change of format starts the count again, because the runs before it
-learned about other videos (`format_since`: 29 December 2026, the first day of the new reels on the new YouTube channel):
+learned about other videos (`format_since`: 28 December 2026, the first day of the new reels on the new YouTube channel):
 
 | runs | phase | assignment weights | new feedback lines |
 |---|---|---|---|
