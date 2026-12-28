@@ -7,8 +7,9 @@ up to five topics from them at the front of the bot's list (`topics.json`). Noth
 
 One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): four reels a day, two that show the
 app at work (`app`) and two that say "If you used Memora, you'd know that …" (`line`). That format started on the day
-`config.json` gives as `format_since`, and only reels made since then are compared or steer anything. The learning bot was
-retired then: its last Shorts are read until their numbers are complete, and that's all.
+`config.json` gives as `format_since`, and only reels made since then are compared or steer anything. Posting
+moved to a new YouTube channel on the day given as `platforms.youtube.since`. The Shorts from before it, the retired learning
+bot's included, were on the earlier channel: `improve.py` keeps the numbers already stored and never looks for them again.
 
 **Never:** post anything; apply `supabase/*.sql` or run any SQL other than what this runbook names (the SELECTs and
 function calls it gives, the inserts `improve.py perf-sql` and `run-sql` print, and the SELECTs `research.py look` and
@@ -80,7 +81,8 @@ python3 ~/ib/improve.py todo --date $D --posts ~/improve-run/posts.json --upload
 ```
 
 It matches each post to its Short (`~/improve-run/matches.json`): a match already stored in `post_performance` first, so
-a renamed Short stays matched, then by the YouTube title recorded at the verdict. It prints one
+a renamed Short stays matched, then by the YouTube title recorded at the verdict. Posts from before the current channel are
+left out, so they are never "unmatched". It prints one
 `select public.youtube_video_stats(…)` per batch still needed. Note the unmatched posts for the report (usually a title
 changed at posting, before its first match was stored).
 

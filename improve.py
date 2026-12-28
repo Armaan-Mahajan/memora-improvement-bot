@@ -176,16 +176,20 @@ def cmd_todo(a):
     for r in perf:
         k = f"{r['bot']}:{r['run_date']}:{int(r['post_no'])}"
         stored[k] = r["media_id"]; stored[k + "@published"] = r.get("published_at")
-    m, unmatched = match(posts, uploads, a.platform, stored)
+    # the sign-in reads one channel. A post from before the platform's `since` was on another: it keeps the match and the numbers
+    # already stored, and isn't looked for or read again
+    here = [p for p in posts if str(p["run_date"])[:10] >= pc.get("since", "")]
+    m, unmatched = match(here, uploads, a.platform, stored); reading = list(m.values())
+    m = {**match([p for p in posts if p not in here], [], a.platform, stored)[0], **m}
     os.makedirs(a.work, exist_ok=True)
     json.dump({"platform": a.platform, "matches": m, "unmatched": unmatched}, open(os.path.join(a.work, "matches.json"), "w"), indent=1)
     calls = []
     for w in CFG["windows"]:
-        need = [v["video"] for v in m.values() if (v["video"], w) not in have and window_ready(v["published"], w, today)]
+        need = [v["video"] for v in reading if (v["video"], w) not in have and window_ready(v["published"], w, today)]
         for i in range(0, len(need), CFG["batch"]):
             ids = ", ".join(f"'{x}'" for x in need[i:i + CFG["batch"]])
             calls.append(f"select {pc['stats_fn']}(array[{ids}], {w}, {CFG['lag_days']});")
-    print(f"-- {len(m)} of {sum(1 for p in posts if posted_title(p, a.platform))} {a.platform} post(s) matched; unmatched: {', '.join(unmatched) or 'none'}", file=sys.stderr)
+    print(f"-- {len(reading)} of {sum(1 for p in here if posted_title(p, a.platform))} {a.platform} post(s) matched; unmatched: {', '.join(unmatched) or 'none'}", file=sys.stderr)
     print(f"-- {len(calls)} call(s); save each result as {a.work}/stats-<n>.json", file=sys.stderr)
     print("\n".join(calls))
 

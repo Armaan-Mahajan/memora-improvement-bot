@@ -65,30 +65,45 @@ def world_once(tmp_path_factory):
                                     "totals": {"views": 200 + 10 * i, "averageViewPercentage": 90.0 if good else 60.0,
                                                "likes": 10 if good else 4, "shares": 1, "comments": 0, "subscribersGained": 1 if good else 0}})
     json.dump(posts, open(f"{W}/posts.json", "w")); json.dump([{"youtube_uploads": {"videos": uploads}}], open(f"{W}/uploads.json", "w"))
+    old = [v for v in stats["videos"] if v["video"].startswith("t")]; stats["videos"] = [v for v in stats["videos"] if v not in old]
     json.dump([{"youtube_video_stats": stats}], open(f"{W}/stats-1.json", "w"))
+    # the retired bot's Shorts were on another channel: their numbers are in post_performance, and that is all there will be
+    json.dump([{"bot": "teaching", "run_date": v["from"], "post_no": 1, "platform": "youtube", "media_id": v["video"], "published_at": v["published"], "window_days": 7,
+                "window_from": v["from"], "window_to": v["to"], "duration_s": 12, "views": v["totals"]["views"], "avg_view_pct": v["totals"]["averageViewPercentage"], "retention": None}
+               for v in old], open(f"{W}/perf.json", "w"))
     return root
 
 
 def repos(R): return ",".join(R[k] for k in ("outreach", "improve"))
 
 
+def shift(W, i):
+    """one more reel of the bot's, i days after the first, and its Short"""
+    posts, up = json.load(open(f"{W}/posts.json")), json.load(open(f"{W}/uploads.json")); title = f"outreach post {i} about things #shorts #memora"
+    posts.append({**[p for p in posts if p["bot"] == "outreach"][0], "run_date": on(i), "slug": f"s{i}", "platforms": {"youtube": {"title": title}}})
+    up[0]["youtube_uploads"]["videos"].append({"video": f"ovid{i:07d}x", "title": title, "published": f"{on(i)}T14:00:00Z", "duration": "PT12S", "privacy": "public"})
+    json.dump(posts, open(f"{W}/posts.json", "w")); json.dump(up, open(f"{W}/uploads.json", "w"))
+
+
 def test_todo_matches_and_batches(world):
     R, W = world
     r = run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
     m = json.load(open(f"{W}/matches.json"))
-    assert len(m["matches"]) == 16 and not m["unmatched"]           # i == 3 differs only in hashtag case
+    assert len(m["matches"]) == 8 and not m["unmatched"]            # i == 3 differs only in hashtag case
     calls = r.stdout.strip().splitlines()
     assert all(c.startswith("select public.youtube_video_stats(array[") for c in calls)
-    assert sum(c.endswith(", 7, 3);") for c in calls) == 2            # 16 seven-day windows, 10 to a call
-    assert sum(c.endswith(", 28, 3);") for c in calls) == 1           # 28-day windows: only Dec 15-18 are past the lag, and the
-                                                                      # retired bot's Shorts are read until theirs are complete
+    assert sum(c.endswith(", 7, 3);") for c in calls) == 1            # 8 seven-day windows, 10 to a call
+    assert sum(c.endswith(", 28, 3);") for c in calls) == 0           # no 28-day window is past the lag yet
+    for i in range(8, 11): shift(W, i)
+    r = run("todo", "--date", "2027-01-31", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W); calls = r.stdout.strip().splitlines()
+    assert sum(c.endswith(", 7, 3);") for c in calls) == 2 and sum(c.endswith(", 28, 3);") for c in calls) == 1      # 11 posts; the first are 28 days old
 
 
 def test_perf_sql_is_numbers_only(world):
     R, W = world
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
     sql = run("perf-sql", "--work", W).stdout
-    assert sql.count("'youtube'") == 16 and "on conflict (platform, media_id, window_days) do nothing" in sql
+    assert sql.count("'youtube'") == 8 and "on conflict (platform, media_id, window_days) do nothing" in sql
     assert "about things" not in sql                                  # no titles or text go into the table
 
 
@@ -238,7 +253,7 @@ def test_stored_match_survives_a_rename(world):
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--perf", f"{W}/perf.json", "--work", W)
     m = json.load(open(f"{W}/matches.json"))
     assert list(m["matches"]) == [f"outreach:{on(0)}:1"] and m["matches"][f"outreach:{on(0)}:1"]["video"] == "ovid0000000x"
-    assert len(m["unmatched"]) == 15
+    assert len(m["unmatched"]) == 7
 
 
 def test_instagram_is_off_until_built(world):
@@ -267,15 +282,15 @@ def test_unprocessed_window_is_not_stored(world):
     json.dump(st, open(f"{W}/stats-1.json", "w"))
     run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
     r = run("perf-sql", "--work", W)
-    assert r.stdout.count("'youtube'") == 15 and "no numbers yet" in r.stderr
+    assert r.stdout.count("'youtube'") == 7 and "no numbers yet" in r.stderr
 
 
 def outreach(posts): return [p for p in posts if p["bot"] == "outreach"]
 
 
 def analyze(R, W, date="2027-01-17"):
-    run("todo", "--date", date, "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W)
-    run("analyze", "--date", date, "--posts", f"{W}/posts.json", "--work", W)
+    run("todo", "--date", date, "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--perf", f"{W}/perf.json", "--work", W)
+    run("analyze", "--date", date, "--posts", f"{W}/posts.json", "--perf", f"{W}/perf.json", "--work", W)
     return json.load(open(f"{W}/analysis.json")), open(f"{W}/analysis.md", encoding="utf-8").read()
 
 
@@ -334,9 +349,25 @@ def test_only_the_new_reels_are_compared(world):
     R, W = world; posts = json.load(open(f"{W}/posts.json"))
     outreach(posts)[0]["run_date"] = on(-1); json.dump(posts, open(f"{W}/posts.json", "w"))             # the night before the change
     A, md = analyze(R, W); b = A["bots"]["outreach"]
-    assert list(A["bots"]) == ["outreach"] and b["since"] == SINCE and b["posts"] == b["compared"] == 7 and b["before"]["posts"] == 9
-    assert "teaching:" not in md and f":{on(-1)}:" not in md and "Before the change of format, both bots: 9 Short(s), median % viewed" in md
+    assert list(A["bots"]) == ["outreach"] and b["since"] == SINCE and b["posts"] == b["compared"] == 7 and b["before"]["posts"] == 8
+    assert "teaching:" not in md and f":{on(-1)}:" not in md and "Before the change of format, both bots: 8 Short(s), median % viewed" in md
     assert b["patterns"]["shape"]["puzzle"]["n"] == 2 and "tier" not in b["patterns"]
+
+
+def test_shorts_from_before_the_channel_are_not_read_again(world):
+    """The Shorts moved to another YouTube channel, and the sign-in only reads that one. An earlier Short keeps the numbers already stored
+    and is never asked for again, looked for among the channel's uploads, or listed as unmatched."""
+    R, W = world; first = json.load(open(os.path.join(ROOT, "config.json")))["platforms"]["youtube"]["since"]; assert first <= SINCE
+    todo = lambda *more: run("todo", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--uploads", f"{W}/uploads.json", "--work", W, *more)
+    r = todo(); m = json.load(open(f"{W}/matches.json"))
+    assert "tvid" not in r.stdout and "ovid0000000x" in r.stdout and m["unmatched"] == [] and all(k.startswith("outreach:") for k in m["matches"])
+    assert "8 of 8 youtube post(s) matched" in r.stderr
+    json.dump([{"bot": "teaching", "run_date": "2026-12-15", "post_no": 1, "platform": "youtube", "media_id": "tvid0000000x", "window_days": 7, "views": 200,
+                "avg_view_pct": 70.0, "published_at": "2026-12-15T14:00:00Z", "retention": None}], open(f"{W}/perf.json", "w"))
+    r = todo("--perf", f"{W}/perf.json"); assert "tvid" not in r.stdout
+    assert json.load(open(f"{W}/matches.json"))["matches"]["teaching:2026-12-15:1"]["video"] == "tvid0000000x"
+    run("analyze", "--date", "2027-01-17", "--posts", f"{W}/posts.json", "--perf", f"{W}/perf.json", "--work", W)
+    assert json.load(open(f"{W}/analysis.json"))["bots"]["outreach"]["before"]["posts"] == 1
 
 
 def test_what_the_app_made_is_weighed_among_the_app_reels(world):

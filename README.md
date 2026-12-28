@@ -24,7 +24,7 @@ needs (below) are applied.
 
 **The first weeks change little, on purpose.** A few weeks of numbers are noisy, so the bot ramps up by run count
 (`config.json` "phases"), and `improve.py` enforces it. A change of format starts the count again, because the runs before it
-learned about other videos (`format_since`: 28 December 2026):
+learned about other videos (`format_since`: 29 December 2026, the first day of the new reels on the new YouTube channel):
 
 | runs | phase | assignment weights | new feedback lines |
 |---|---|---|---|
@@ -43,7 +43,8 @@ learned about other videos (`format_since`: 28 December 2026):
 - `config.json`: thresholds, phases, the searches, and which assignment dimensions it steers (`feature`, `shape`, `track`).
   The names inside a dimension (`course`, `puzzle`, `Orbit`, …) are not listed here: they come from the bot's own
   `steering.json`, as last committed. `format_since` is the first day of the current format: only reels made since then are
-  compared.
+  compared. `platforms.youtube.since` is the day posting moved to the current channel. The sign-in reads that channel only, so
+  a Short from before that day keeps the numbers already stored and is never read again.
 - `supabase/`: the functions and tables it uses.
 - `log/<date>.md`: one short entry per run: what changed and why, and which topics were added or taken out. Its count sets
   the phase.
@@ -56,9 +57,8 @@ lines to the planner with the day's assignment.
 
 A scheduled cloud routine, once a week, with both repositories attached:
 
-1. **Collect.** For every post in the history (`outreach_reels` in the memora-outreach Supabase project, and the retired
-   learning bot's `teaching_posts` until its last Shorts have complete numbers), find its YouTube Short and read its numbers: views, average view duration and percentage
-   viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
+1. **Collect.** For every post made since posting moved to the current channel (`outreach_reels` in the memora-outreach
+   Supabase project), find its YouTube Short and read its numbers: views, average view duration and percentage viewed, likes, comments, shares, subscribers gained, and the **audience retention curve**. Posts are matched to
    videos by the title recorded when the post was approved, so posting by hand needs no extra step.
 2. **Compare fairly.** One number ranks the posts: YouTube's average percentage viewed, as YouTube gives it, next to
    the median of the reels in the current format. Raw view counts are mostly noise. Views, likes, comments, shares and new subscribers
