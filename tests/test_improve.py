@@ -314,6 +314,15 @@ def test_likes_shares_and_views_never_move_the_ranking(world):
     assert "score" not in md2 and "score" not in json.dumps(B)
 
 
+def test_reels_without_a_voice_are_listed_beside_the_others_and_steer_nothing(world):
+    """They are shorter, and people watch a bigger share of a shorter video: counted in, their music track would win by itself."""
+    R, W = world; before, _ = analyze(R, W); posts = json.load(open(f"{W}/posts.json")); mine = [p for p in posts if p["bot"] == "outreach"][:3]
+    for p in mine: tl = json.loads(p["timeline"]) if isinstance(p["timeline"], str) else p["timeline"]; p["timeline"] = {**tl, "kind": "music", "shape": None}; p["shape"] = None
+    json.dump(posts, open(f"{W}/posts.json", "w")); A, md = analyze(R, W); a, b = before["bots"]["outreach"], A["bots"]["outreach"]
+    assert b["compared"] == a["compared"] - 3 and "music" not in (b["patterns"].get("kind") or {})
+    part = md[md.index("Reels without a voice"):]; assert all(f"outreach:{p['run_date']}:{p['post_no']}" in part for p in mine) and "3 Short(s)" in part.split("\n")[0]
+
+
 def test_longer_posts_are_listed_but_not_compared(world):
     """People watch a smaller share of a longer video whatever its shape, so a long post must not count against its shape."""
     R, W = world

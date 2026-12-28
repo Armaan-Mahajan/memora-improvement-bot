@@ -288,10 +288,14 @@ def first_line(p):
     return (lines[0].get("text") if lines else None) or p.get("hook") or ""
 
 
+def silent(p): return timeline(p).get("kind") == "music"
+
+
 def comparable(p, r):
     """Posts whose % viewed can be compared: a closed 7-day window, enough viewers for a percentage to mean something, and
-    no longer than a reel of ours normally is. People watch a smaller share of a longer video whatever its shape."""
-    return bool(r) and (r.get("views") or 0) >= CFG["min_views"] and r.get("avg_view_pct") is not None \
+    no longer than a reel of ours normally is. People watch a smaller share of a longer video whatever its shape, so the reels
+    without a voice, which are shorter, are not among them either: they are listed on their own."""
+    return bool(r) and not silent(p) and (r.get("views") or 0) >= CFG["min_views"] and r.get("avg_view_pct") is not None \
         and seconds(p, r) <= CFG["compare_up_to_s"]
 
 
@@ -388,7 +392,8 @@ def cmd_analyze(a):
             x["research"] = marks.get(bot, {}).get(x["post"].get("topic"), "9999") <= str(x["post"]["run_date"])[:10]
             x["retention"] = line_notes(x["post"], x["r7"]) if x["r7"] else None
         compared = [x for x in P if x["compared"]]
-        longer = [x for x in P if x["r7"] and x["r7"].get("avg_view_pct") is not None and seconds(x["post"], x["r7"]) > CFG["compare_up_to_s"]]
+        longer = [x for x in P if x["r7"] and x["r7"].get("avg_view_pct") is not None and not silent(x["post"]) and seconds(x["post"], x["r7"]) > CFG["compare_up_to_s"]]
+        quiet = [x for x in P if silent(x["post"]) and x["r7"] and x["r7"].get("avg_view_pct") is not None and (x["r7"].get("views") or 0) >= CFG["min_views"]]
         now = medians(compared); hooks = sorted((x for x in P if x["retention"]), key=lambda x: -x["retention"]["at_3s"])
         med_3s = median([x["retention"]["at_3s"] for x in hooks])
         # patterns: groups with ≥ min_posts compared posts, in dimensions where at least two groups have that many
@@ -416,6 +421,9 @@ def cmd_analyze(a):
         if longer:
             md += [f"Longer posts (over {CFG['compare_up_to_s']} s): not compared, since a longer video is watched to a smaller share "
                    "whatever its shape.", ""] + post_table(longer)
+        if quiet:
+            md += [f"Reels without a voice (only music, 15 to 28 s): {say(medians(quiet))}. Look at them beside each other, not beside the reels above: a shorter "
+                   "video is watched to a bigger share.", ""] + post_table(quiet)
         if searched: md += [f"Topics from popular videos: {say(searched['popular'])}. The others since {searched['since']}: {say(searched['others'])}.", ""]
         if patterns:
             md += [f"Patterns (each group's median % viewed; only groups of ≥ {CFG['min_posts']} posts count):", ""]
