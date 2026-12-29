@@ -6,7 +6,8 @@ reads how the bot's YouTube Shorts did and changes two of its files: `steering.j
 up to five topics from them at the front of the bot's list (`topics.json`). Nothing else changes in any repository.
 
 One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): since 29 December 2026
-five reels a day: two stories with people (`line` with the shape `story`), one that shows the app at work (`app`) and two shorter ones
+five reels a day: three with a voice, stories with people (`line` with the shape `story`) and reels that show the app at work (`app`), two of
+one and one of the other on alternate days (`daily_voiced_reels` in the bot's `reels/config.json`), and two shorter ones
 without a voice, only music (`music`). Before that it was two `app` reels and two `line` reels, which say "If you used Memora, you'd know that …" and have no people. The 3D format started on the day
 `config.json` gives as `format_since`, and only reels made since then are compared or steer anything. Posting
 moved to a new YouTube channel on the day given as `platforms.youtube.since`. The Shorts from before it, the retired learning
