@@ -1,14 +1,14 @@
 # memora-improvement-bot
 
 The second bot. [memora-outreach-bot](https://github.com/Armaan-Mahajan/memora-outreach-bot) makes everything Memora posts:
-five 3D reels a day that each explain one thing: stories with people and reels that show the app, two of one and one of the other on alternate days, and two with only music. It doesn't know how its earlier posts
+two 3D reels a day: a story with people that explains something on the way, and a short education reel on a question hardly anybody knows the answer to. It doesn't know how its earlier posts
 did. This one closes that loop: once a week it reads how the reels actually performed as YouTube Shorts and steers what's made
 next. (A learning bot, memora-teaching-bot, was retired on 28 December 2026: its topics and history moved over.)
 
 It changes three things in the bot every week:
 
-1. **The assignment.** Each day's plan starts from an assignment: what the app makes in the reels that show it, the story
-   shapes and the music. This bot tilts it towards what has been working, without starving anything else.
+1. **The assignment.** Each day's plan starts from an assignment: for now the music
+   (how a reel is told is the bot's own decision every day). This bot tilts it towards what has been working, without starving anything else.
 2. **`feedback.md`.** A short file, **20 Markdown lines at most**, that the bot reads before writing a script or
    building a scene. It holds specific, evidenced adjustments ("show the whole tower in the first shot, not a detail: the 3
    reels that did were watched further through"). It's rewritten every week: what still holds stays, what doesn't goes, and
@@ -68,7 +68,7 @@ A scheduled cloud routine, once a week, with both repositories attached:
    (each video's own first 7 days, and later its first 28, stored once that window has closed; YouTube Analytics lags 2 to
    3 days, so a window is read the week after it closes) and at a similar length: people watch a smaller share of a longer
    video whatever its shape, so only posts up to 45 s count, and longer ones are listed on their own. So are the reels without a voice,
-   which are shorter, and the ones with people, whose number a day is fixed in advance: they never move a weight.
+   which are shorter, and the stories, which are longer: they never move a weight.
 3. **Find what to change.** Two kinds of evidence:
    - **Line by line.** The bot records exactly when every line was spoken and every shot was on, so a dip in the retention
      curve points at a specific line or shot ("line 3 lost the most viewers"). This works from the very first post.

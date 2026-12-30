@@ -327,10 +327,10 @@ def test_reels_with_people_are_listed_beside_each_other_and_steer_nothing(world)
     """Their shape is no turn of the assignment's, and next to them every other shape would look worse: listed apart, whatever their length says."""
     R, W = world; before, _ = analyze(R, W); posts = json.load(open(f"{W}/posts.json")); mine = [p for p in posts if p["bot"] == "outreach"][:3]
     for p, s in zip(mine, (61.8, 52.0, None)):
-        tl = json.loads(p["timeline"]) if isinstance(p["timeline"], str) else p["timeline"]; p["timeline"] = {**tl, "kind": "line", "shape": "story"}; p["seconds"] = s
+        tl = json.loads(p["timeline"]) if isinstance(p["timeline"], str) else p["timeline"]; p["timeline"] = {**tl, **({"kind": "story", "shape": None} if s == 61.8 else {"kind": "line", "shape": "story"})}; p["seconds"] = s
     json.dump(posts, open(f"{W}/posts.json", "w")); A, md = analyze(R, W); a, b = before["bots"]["outreach"], A["bots"]["outreach"]
     assert b["compared"] == a["compared"] - 3 and "story" not in (b["patterns"].get("shape") or {}) and "Longer posts" not in md
-    part = md[md.index("Reels with people"):]; assert "3 Short(s)" in part.split("\n")[0] and "35 to 40 s" not in part.split("\n")[0] and "32 to 42 s" in part.split("\n")[0] and all(f"outreach:{p['run_date']}:{p['post_no']}" in part for p in mine)
+    part = md[md.index("Reels with people"):]; assert "3 Short(s)" in part.split("\n")[0] and "55 to 80 s" in part.split("\n")[0] and all(f"outreach:{p['run_date']}:{p['post_no']}" in part for p in mine)
 
 
 def test_longer_posts_are_listed_but_not_compared(world):
@@ -368,8 +368,9 @@ def test_only_the_new_reels_are_compared(world):
     R, W = world; posts = json.load(open(f"{W}/posts.json"))
     outreach(posts)[0]["run_date"] = on(-1); json.dump(posts, open(f"{W}/posts.json", "w"))             # the night before the change
     A, md = analyze(R, W); b = A["bots"]["outreach"]
-    assert list(A["bots"]) == ["outreach"] and b["since"] == SINCE and b["posts"] == b["compared"] == 7 and b["before"]["posts"] == 8
-    assert "teaching:" not in md and f":{on(-1)}:" not in md and "Before the change of format, both bots: 8 Short(s), median % viewed" in md
+    assert list(A["bots"]) == ["outreach"] and b["since"] == SINCE and b["posts"] == b["compared"] == 7
+    old = 8 + (on(-1) >= json.load(open(os.path.join(ROOT, "config.json")))["platforms"]["youtube"]["since"]); assert b["before"]["posts"] == old        # it counts among the earlier ones when it went to this channel
+    assert "teaching:" not in md and f":{on(-1)}:" not in md and f"Before the change of format, both bots: {old} Short(s), median % viewed" in md
     assert b["patterns"]["shape"]["puzzle"]["n"] == 2 and "tier" not in b["patterns"]
 
 

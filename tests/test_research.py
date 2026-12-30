@@ -18,9 +18,9 @@ LIST_ = {"_meta": {"description": "x"}, "topics": [
     {"subject": "History", "topic": "Causes and triggers", "slug": "causes-vs-triggers", "archetype": "micro-lesson", "level": "upper", "safe_for": "all", "notes": "n"}]}
 
 NEW_T = {"slug": "decimals-outnumber-integers", "subject": "Math", "level": "upper", "topic": "You can't write down every decimal",
-         "claim": "change the nth digit of the nth decimal: the result is missing from the list", "visual": "3d", "prefer": "line"}
+         "claim": "change the nth digit of the nth decimal: the result is missing from the list", "visual": "3d", "prefer": "line", "ask": "Can one infinity be bigger than another?"}
 NEW_O = {"slug": "lemon-battery", "subject": "Chemistry", "topic": "Why a lemon can power a clock", "level": "younger",
-         "claim": "zinc gives up electrons more readily than copper; the acid carries the charge between them, not the energy", "visual": "sim", "prefer": "app"}
+         "claim": "zinc gives up electrons more readily than copper; the acid carries the charge between them, not the energy", "visual": "sim", "prefer": "app", "ask": "How can a lemon light a lamp?"}
 
 # videos as public.youtube_popular() returns them: id, views, length, channel, title, start of the description
 LIST = ["dQw4w9WgXc1", 4249112, "PT1M38S", "Endless Math", "Every List of Numbers [Misses] One 🤯 #shorts", "Write down every decimal"]
@@ -169,6 +169,7 @@ def test_it_needs_the_runs_log(week):
     ({"topic": NEW_T | {"visual": "2d"}}, "visual"),                                         # only ever drawn flat: those wait
     ({"topic": NEW_T | {"subject": "History"}}, "subject"),
     ({"topic": NEW_T | {"prefer": "both"}}, "prefer"),
+    ({"topic": NEW_T | {"ask": "Some infinities are bigger"}}, "question mark"),
     ({"topic": {k: v for k, v in NEW_T.items() if k != "claim"}}, "claim"),
     ({"topic": NEW_T | {"research": "2020-01-01"}}, "research"),
     ({"topic": NEW_T | {"slug": "Not A Slug"}}, "slug"),

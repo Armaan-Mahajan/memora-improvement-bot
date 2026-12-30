@@ -32,9 +32,9 @@ import argparse, datetime as dt, glob, json, os, re, sys, unicodedata
 from improve import CFG, IST, day, load, public_problems, repos
 
 C = CFG["research"]
-NEEDS = ("subject", "topic", "slug", "level", "claim", "visual", "prefer")      # what a new topic says; the rest is always the same
+NEEDS = ("subject", "topic", "slug", "level", "ask", "claim", "visual", "prefer")      # what a new topic says; the rest is always the same
 ONE_OF = {"subject": ("Chemistry", "Math", "Physics"), "level": ("both", "upper", "younger"), "visual": ("3d", "sim"), "prefer": ("app", "line")}
-SIZE = {"topic": (8, 80), "claim": (10, 250), "theirs": (20, 200)}
+SIZE = {"topic": (8, 80), "ask": (12, 140), "claim": (10, 250), "theirs": (20, 200)}
 MARK, OFF, ON, ADDED, OUT = "Topic research: ", "Topic research: off. ", "Topic research: on.", "Topics added: ", "Taken out: "
 
 
@@ -166,6 +166,7 @@ def new_topic_problems(t, T, earlier, gone, compared):
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", str(t["slug"])) or len(t["slug"]) > 50: return bad + [f"slug: lower-case words and hyphens, 50 characters at most: {t['slug']}"]
     bad += [f"{k} {t[k]!r}: one of {', '.join(ok)}" for k, ok in ONE_OF.items() if t[k] not in ok]
     bad += [f"{k}: {lo} to {hi} characters, not {len(str(t[k]))}" for k, (lo, hi) in SIZE.items() if k in NEEDS and not lo <= len(str(t[k])) <= hi]
+    if not str(t["ask"]).strip().endswith("?"): bad.append(f"ask: the question behind it, with a question mark: {t['ask']}")
     bad += listed(t["slug"], T)
     for o in look_alikes(t, T + earlier):
         if o["slug"] not in compared:
