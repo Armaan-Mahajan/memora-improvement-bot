@@ -6,7 +6,7 @@ reads how the bot's YouTube Shorts did and changes two of its files: `steering.j
 up to five topics from them at the front of the bot's list (`topics.json`). Nothing else changes in any repository.
 
 One bot makes everything (memora-outreach-bot; "outreach" is its name in the database): since 31 December 2026
-two reels a day (`daily_reels` in the bot's `reels/config.json`): one `story`, 55 to 80 s with clay people and a real explanation inside it, and one `education` reel, 18 to 36 s, on a question hardly
+two reels a day (`daily_reels` in the bot's `reels/config.json`): one `story`, 55 to 80 s with clay people and a real explanation inside it, and one `education` reel, 20 to 38 s, built out of solid blocks and glowing equations with nobody in it, on a question hardly
 anybody knows the answer to. The bot has a free hand in how each is told; `format_summary` keeps it in one sentence (`told: …`). Before that there were reels that showed the app (`app`), reels with a line about it (`line`) and reels
 without a voice (`music`). The two kinds of now started on the day
 `config.json` gives as `format_since`, and only reels made since then are compared or steer anything. Posting
